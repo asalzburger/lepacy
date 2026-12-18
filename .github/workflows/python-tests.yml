@@ -1,0 +1,46 @@
+name: Python Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install lepacy-db and pytest
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest -e ./common
+
+      - name: Smoke-check lepacy-db CLI entry point
+        run: lepacy-db --help
+
+      - name: Run pytest across repository test suites
+        run: |
+          test_dirs="common/tests"
+          for det in delphi aleph opal l3; do
+            if [ -d "${det}/tests" ]; then
+              test_dirs="${test_dirs} ${det}/tests"
+            fi
+          done
+          pytest -v ${test_dirs}
