@@ -1,50 +1,131 @@
 # LEPacy
 
-**LEPacy** (*LEP + Legacy*) — reviving the LEP detectors (**A**LEPH, **D**ELPHI, **L**3, **O**PAL) in **DD4hep** and the modern Key4hep software ecosystem.
+**LEPacy** (*LEP + Legacy*) — reviving the LEP detectors (**A**LEPH, **D**ELPHI, **L**3, **O**PAL) in **DD4hep** and the modern Key4hep software ecosystem via a shared canonical SQLite geometry database.
+
+```text
+  delphi/tools/cargo2db  ──┐
+  aleph/tools/adbs2db    ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
+  opal/tools/geant32db   ──┤
+  l3/tools/geant32db     ──┘
+```
 
 ## Repository Layout
 
-- `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), Python API/validator (`lepacy_db`), and shared C++ DD4hep builder plugin (`common/dd4hep/`)
-- `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`)
-- `aleph/` — ALEPH detector revival
-- `opal/` — OPAL detector revival
+- `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), zero-dependency Python API/validator (`lepacy_db`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`)
+- `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`, `delphi/tests/`)
+- `aleph/` — ALEPH detector revival (planned)
+- `opal/` — OPAL detector revival (planned)
 - `l3/` — L3 detector revival (planned)
 
-## Quick Start (CMake + DD4hep Runtime)
+---
 
-From the repository root (with DD4hep / Key4hep / Spack environment active):
+## Getting Started Recipe
+
+### Prerequisites
+- **C++ / DD4hep stack:** CMake ≥ 3.18, C++17 compiler, DD4hep (`DDCore`), ROOT (`TGeo`), SQLite3, `nlohmann_json`, Python ≥ 3.11 (e.g. Key4hep on Linux or a Spack DD4hep environment on macOS).
+- **Optional (for full real DELPHI geometry):** `/cvmfs/delphi.cern.ch` mounted. Without CVMFS, all unit tests and DD4hep smoke tests still run out-of-the-box using the bundled fixtures in `delphi/tests/fixtures/`.
+
+### 1. Clone and activate your DD4hep environment
 
 ```bash
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=$PWD/install
+git clone git@github.com:asalzburger/lepacy.git
+cd lepacy
+
+# Example A: Key4hep on Linux (CVMFS)
+source /cvmfs/sw.hsf.org/key4hep/setup.sh
+
+# Example B: Spack DD4hep environment on macOS
+# source /path/to/spack/share/spack/setup-env.sh
+# spack env activate /path/to/dd4hep-env
+```
+
+### 2. Configure, build, test, and install
+
+```bash
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$PWD/install"
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 cmake --install build
 ```
 
-Set up the runtime environment (DD4hep plugin `.components` paths, shared libraries, `PATH`, and `PYTHONPATH`) from either the build tree or install tree:
+> **Without DD4hep (Python tools & tests only):**
+> ```bash
+> cmake -S . -B build -DLEPACY_BUILD_DD4HEP=OFF
+> ctest --test-dir build --output-on-failure
+> ```
+
+### 3. Activate the LEPacy DD4hep runtime
+
+Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
 
 ```bash
 # From the build tree:
 source build/thislepacy.sh
 
-# Or from the installed prefix:
+# Or from the installed prefix (works even in a fresh shell):
 source install/bin/thislepacy.sh
 ```
 
-Then convert and run DELPHI directly with DD4hep:
+### 4. Convert DELPHI CARGO ASCII into a canonical LEPacy SQLite DB
+
+**Option A — Full real DELPHI `va0u` detector (requires `/cvmfs/delphi.cern.ch`):**
 
 ```bash
 python3 -m cargo2db convert \
   /cvmfs/delphi.cern.ch/releases/darwin-15-arm64/v16082025/simana/va0u/dat/cernsnap98a_nomlep.asc \
   /cvmfs/delphi.cern.ch/releases/darwin-15-arm64/v16082025/simana/va0u/dat/cernsnap99_nomlep.asc \
-  -o /tmp/delphi_va0u.sqlite --tag va0u_99 --validate
+  -o /tmp/delphi_va0u.sqlite \
+  --tag va0u_99 \
+  --validate
+```
 
+**Option B — Offline mini fixture (no CVMFS required):**
+
+```bash
+python3 -m cargo2db convert \
+  delphi/tests/fixtures/mini_delphi.asc \
+  delphi/tests/fixtures/mini_delphi_update.asc \
+  -o /tmp/delphi_va0u.sqlite \
+  --tag va0u_99 \
+  --validate
+```
+
+Inspect or validate any generated SQLite DB at any time:
+
+```bash
+python3 -m lepacy_db summary /tmp/delphi_va0u.sqlite
+python3 -m lepacy_db validate /tmp/delphi_va0u.sqlite
+```
+
+### 5. Load and inspect DELPHI in DD4hep
+
+```bash
+# 1. Standalone C++ DD4hep builder check, volume-deduplication stats & 1.23 T solenoid check
+lepacy_dd4hep_check \
+  --db /tmp/delphi_va0u.sqlite \
+  --experiment delphi \
+  --tag va0u_99 \
+  --expect-bz 1.23
+
+# Optional: inspect a single subsystem subset (e.g. beam pipe + vertex detector) or export ROOT TGeo:
+lepacy_dd4hep_check \
+  --db /tmp/delphi_va0u.sqlite \
+  --experiment delphi \
+  --tag va0u_99 \
+  --subsystems BEA,VD \
+  --export-root /tmp/delphi_vd.root
+
+# 2. Standard DD4hep compact XML check via geoPluginRun
 DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
 geoPluginRun -input "$LEPACY_DELPHI_COMPACT" \
   -plugin DD4hep_DetectorCheck -name DELPHI -geometry -structure
+
+# 3. Radial barrel material scan (0 -> 5.5 m along +x)
+DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
+materialScan "$LEPACY_DELPHI_COMPACT" 0 0 0 5500 0 0
 ```
 
-To build without DD4hep (Python tests only): `cmake -S . -B build -DLEPACY_BUILD_DD4HEP=OFF`.
+---
 
 ## Workflow & Governance
 
