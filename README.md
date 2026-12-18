@@ -2,10 +2,9 @@
 
 **LEPacy** (*LEP + Legacy*) — reviving the LEP detectors (**A**LEPH, **D**ELPHI, **L**3, **O**PAL) in **DD4hep** and the modern Key4hep software ecosystem.
 
-## Detector Directories
+## Repository Layout
 
-Each experiment lives in its own top-level directory:
-
+- `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), Python API/validator (`lepacy_db`), and shared DD4hep modules
 - `delphi/` — DELPHI detector revival (starting point)
 - `aleph/` — ALEPH detector revival
 - `opal/` — OPAL detector revival
