@@ -5,8 +5,16 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(NOT CMAKE_BUILD_TYPE)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+include(GNUInstallDirs)
+if(NOT DEFINED LIBRARY_OUTPUT_PATH OR "${LIBRARY_OUTPUT_PATH}" STREQUAL "")
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}")
+  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_LIBDIR}")
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
+  set(LIBRARY_OUTPUT_PATH "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
 endif()
 
 find_package(DD4hep REQUIRED COMPONENTS DDCore)
@@ -20,7 +28,7 @@ add_library(LepacyDD4hepCore SHARED
 )
 target_include_directories(LepacyDD4hepCore PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 if(TARGET SQLite3::SQLite3)
   set(LEPACY_SQLITE_TARGET SQLite3::SQLite3)
@@ -36,7 +44,10 @@ target_link_libraries(LepacyDD4hepCore PUBLIC
 target_compile_options(LepacyDD4hepCore PRIVATE -Wall -Wextra -Wpedantic)
 
 # DD4hep compact XML plugin: DECLARE_DETELEMENT(LepacySQLiteDetector, ...)
+# Pass NOINSTALL so we install once below (with EXPORT when built from LEPacy root);
+# dd4hep_generate_rootmap still installs libLepacyDD4hep.components automatically.
 dd4hep_add_plugin(LepacyDD4hep
+  NOINSTALL
   SOURCES src/LepacySQLiteDetector.cpp
   USES LepacyDD4hepCore DD4hep::DDCore
 )
@@ -50,9 +61,18 @@ target_link_libraries(lepacy_dd4hep_check PRIVATE
 )
 target_compile_options(lepacy_dd4hep_check PRIVATE -Wall -Wextra -Wpedantic)
 
-include(GNUInstallDirs)
-install(TARGETS LepacyDD4hepCore LepacyDD4hep lepacy_dd4hep_check
-  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+  install(TARGETS LepacyDD4hepCore LepacyDD4hep lepacy_dd4hep_check
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  )
+else()
+  install(TARGETS LepacyDD4hepCore LepacyDD4hep lepacy_dd4hep_check
+    EXPORT LEPacyTargets
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  )
+endif()
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

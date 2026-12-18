@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+if(@LEPACY_BUILD_DD4HEP@)
+  find_dependency(DD4hep COMPONENTS DDCore)
+  find_dependency(SQLite3)
+  find_dependency(nlohmann_json)
+  include("${CMAKE_CURRENT_LIST_DIR}/LEPacyTargets.cmake")
+endif()
+
+check_required_components(LEPacy)
