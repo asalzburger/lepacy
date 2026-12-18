@@ -1,6 +1,6 @@
 # LEPacy Common Infrastructure (`common/`)
 
-Shared canonical geometry database schema, Python API/validator, and (upcoming) shared C++ DD4hep builder used across all LEP detectors (**ALEPH**, **DELPHI**, **L3**, **OPAL**).
+Shared canonical geometry database schema, Python API/validator, and shared C++ **DD4hep** geometry/field builder used across all LEP detectors (**ALEPH**, **DELPHI**, **L3**, **OPAL**).
 
 ## Architecture
 
@@ -65,4 +65,32 @@ PYTHONPATH=common/python python3 -m lepacy_db dump-json path/to/detector.sqlite 
 Run tests (zero external dependencies via stdlib `unittest`, or `pytest`):
 ```bash
 PYTHONPATH=common/python python3 -m unittest discover -s common/tests -v
+```
+
+## Shared C++ DD4hep Builder (`common/dd4hep/`)
+
+`common/dd4hep/` provides a detector-agnostic C++17 library (`libLepacyDD4hepCore`) and DD4hep compact XML plugin (`LepacySQLiteDetector` in `libLepacyDD4hep`) that reads any LEPacy canonical SQLite database directly into DD4hep/TGeo/Geant4.
+
+### Performance & Volume Reuse Design
+- **Single-pass bulk SQLite load** using prepared statements (7 flat queries per epoch, zero N+1 queries; read-only `mmap`).
+- **Structural Solid deduplication** (`deduplicate_solids="true"`): identical primitives and boolean trees share one `dd4hep::Solid` (`TGeoShape`).
+- **Bottom-up structural Volume deduplication** (`deduplicate_volumes="true"`): identical leaves and identical sub-assemblies (same solid, material, sensitivity, and placed children) are constructed **once** as a single `dd4hep::Volume` (`TGeoVolume` / `G4LogicalVolume`) and placed repeatedly — minimizing memory footprint and maximizing Geant4/TGeo voxelization & navigation cache locality.
+- **Fast placement matrix dispatch**: identity transforms use `TGeoIdentity` (zero matrix allocation); pure translations use `TGeoTranslation`; pure rotations use `Rotation3D`; only general rigid transforms allocate a full `Transform3D`.
+- **Lazy material instantiation**: only materials actually referenced by the selected subsystems are created in `TGeoManager`.
+
+### Build & Run (with DD4hep installed, e.g. Spack / Key4hep)
+
+```bash
+cmake -S common/dd4hep -B /tmp/lepacy_dd4hep_build
+cmake --build /tmp/lepacy_dd4hep_build -j 8
+
+# Standalone verification & deduplication benchmark:
+/tmp/lepacy_dd4hep_build/lepacy_dd4hep_check \
+  --db /tmp/delphi_va0u.sqlite --experiment delphi --tag va0u_99 --expect-bz 1.23
+
+# Via DD4hep compact XML + geoPluginRun:
+DYLD_LIBRARY_PATH=/tmp/lepacy_dd4hep_build:$DYLD_LIBRARY_PATH \
+DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
+geoPluginRun -input delphi/compact/DELPHI.xml \
+  -plugin DD4hep_DetectorCheck -name DELPHI -geometry -structure
 ```
