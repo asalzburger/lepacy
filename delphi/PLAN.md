@@ -85,7 +85,7 @@ We propose a **two-stage, data-driven pipeline** rather than hand-coding 8,672 v
 
 ## 5. Phased Implementation Roadmap
 
-Each phase below corresponds to a dedicated `<detector>-<task>` PR (with its own provenance artifact under `delphi/tasks/`):
+Each phase below corresponds to a dedicated `<detector>-<task>` PR (with its own provenance artifact at `delphi/tasks/pr<N>-<task>.md`):
 
 | Phase | Branch / PR | Scope & Deliverables | Exit / Verification Criteria |
 | :---: | :--- | :--- | :--- |
