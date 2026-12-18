@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lepacy-db"
+version = "0.1.0"
+description = "Canonical SQLite geometry database schema, Python API, and validator for LEPacy"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+lepacy-db = "lepacy_db.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["python"]
