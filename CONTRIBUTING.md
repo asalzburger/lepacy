@@ -28,21 +28,22 @@ lepacy/
 
 ## Required Task / PR Provenance Artifact
 
-Every PR must include a lightweight provenance record committed to the repository:
+Every PR must include a lightweight provenance record committed to the repository, named `pr<N>-<task>.md` so single-PR token usage and history can be found directly by PR number:
 
-- **Path:** `<detector>/tasks/<branch-name>.md` (or `docs/tasks/<branch-name>.md` for repository-wide PRs).
+- **Path:** `<detector>/tasks/pr<N>-<task>.md` (e.g., `delphi/tasks/pr2-planning.md`) or `docs/tasks/pr<N>-<task>.md` for repository-wide PRs (e.g., `docs/tasks/pr1-rules.md`).
 - **Required sections:**
-  - **Task:** User prompt(s) and summary of conversation/decisions.
+  - **Task:** User prompt(s) (including follow-up review requests on the PR) and summary of conversation/decisions.
   - **Model used:** Human-readable AI model name (or `N/A (human)`).
-  - **Tokens used:** Input tokens (with cache-read breakdown if applicable) and output tokens.
+  - **Tokens used:** Single-PR input tokens (with cache-read breakdown if applicable) and output tokens, updated on follow-up commits.
   - **Locally run software:** Local software stacks, versions, mounts, and commands executed.
 
 ### Artifact Template
 
 ```markdown
-# Task Artifact: <branch-name>
+# Task Artifact: PR #<N> — <task>
 
-- **PR / Branch:** `<branch-name>`
+- **PR:** #<N>
+- **Branch:** `<detector>-<task>` (or `lepacy-<task>`)
 - **Date:** YYYY-MM-DD
 - **Detector / Scope:** `<detector>` (or `lepacy`)
 
@@ -54,10 +55,10 @@ Concise summary of conversation context, exploration, and decisions.
 ## Model Used
 - <Human-readable model name>
 
-## Tokens Used
-- **Input tokens:** <uncached> (+ <cache_read> cache read = <total> total)
-- **Output tokens:** <output>
-- **Scope note:** <per-task / cumulative session note>
+## Tokens Used (PR #<N>)
+- **Single-PR input tokens:** <uncached> (+ <cache_read> cache read = <total> total)
+- **Single-PR output tokens:** <output>
+- **Breakdown / notes:** <initial commit + follow-up commits; source>
 
 ## Locally Run Software
 - <tool / environment / version> — <brief description of usage>

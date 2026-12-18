@@ -24,17 +24,18 @@ This file defines mandatory workflow, layout, and provenance rules for all contr
 
 ## 3. Mandatory Task / PR Provenance Artifact
 
-Every task/PR **must** include a small Markdown artifact committed with the PR:
+Every task/PR **must** include a small Markdown artifact committed with the PR, named with its Pull Request number so single-PR token usage can be located and audited directly:
 
-- **Location:**
-  - Detector tasks: `<detector>/tasks/<branch-name>.md`
-  - Repository-wide tasks: `docs/tasks/<branch-name>.md`
+- **Naming & Location:**
+  - Detector tasks: `<detector>/tasks/pr<N>-<task>.md` (e.g., `delphi/tasks/pr2-planning.md`, `delphi/tasks/pr3-scaffold.md`).
+  - Repository-wide tasks: `docs/tasks/pr<N>-<task>.md` (e.g., `docs/tasks/pr1-rules.md`).
+  - Determine `<N>` from the next PR number (`gh pr list --state all`) or rename immediately after PR creation if GitHub assigns a different number.
 - **Required fields:**
-  1. **Task:** The verbatim user prompt(s) and a concise summary of the conversation, findings, and decisions leading to the PR.
+  1. **Task:** The verbatim user prompt(s) (including follow-up review prompts on the same PR) and a concise summary of the conversation, findings, and decisions leading to the PR.
   2. **Model used:** Human-readable name of the AI model(s) used (or `N/A (human)` for purely manual PRs).
-  3. **Tokens used:** Input tokens (with uncached + cache-read breakdown when available) and output tokens consumed for the task/session.
+  3. **Tokens used:** Single-PR input tokens (with uncached + cache-read breakdown when available) and output tokens consumed for that PR (updated whenever follow-up commits are made on the PR).
      - For Antigravity sessions, exact counts can be summed from `PLANNER_RESPONSE` entries (`input_tokens`, `cache_read_tokens`, `output_tokens`) in the conversation's `transcript.jsonl`.
-     - Note clearly whether reported totals cover the specific task turn(s) or the cumulative session up to commit time.
+     - Clearly list the single-PR total as the primary metric (and optionally note cumulative session context if multiple PRs share a session).
   4. **Locally run software:** All local software environments, versions, datasets/mounts, and commands executed during the task (e.g., Spack DD4hep version, CVMFS repositories, Python/CMake/Git/GitHub CLI).
 
 Link the task artifact from the Pull Request description using `.github/PULL_REQUEST_TEMPLATE.md`.
