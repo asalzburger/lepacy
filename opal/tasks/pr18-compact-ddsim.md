@@ -1,6 +1,6 @@
-# Task Artifact: PR #17 — opal-compact-ddsim
+# Task Artifact: PR #18 — opal-compact-ddsim
 
-- **PR:** #17
+- **PR:** #18
 - **Branch:** `opal-compact-ddsim`
 - **Date:** 2026-12-21
 - **Detector / Scope:** `opal` + shared `common/dd4hep/` & CMake/CTest (`opal/compact/OPAL.xml`, `common/dd4hep/src/LepacyGeometryBuilder.cpp`, `cmake/`, `CMakeLists.txt`, `opal/README.md`, `README.md`)
@@ -30,11 +30,11 @@
 ## Model Used
 - Gemini 4 Neon (High)
 
-## Tokens Used (PR #17)
+## Tokens Used (PR #18)
 - **Single-PR input tokens:** 122,100 uncached (+ 9,759,965 cache read = 9,882,065 total input)
 - **Single-PR output tokens:** 47,953
 
-- **Source:** Summed across 27 `PLANNER_RESPONSE` steps (steps 1656–1724) in the Antigravity session `transcript.jsonl` from the PR #17 prompt right up to writing this artifact (excludes final commit/push/`gh pr create` steps).
+- **Source:** Summed across 27 `PLANNER_RESPONSE` steps (steps 1656–1724) in the Antigravity session `transcript.jsonl` from the PR #18 prompt right up to writing this artifact (excludes final commit/push/`gh pr create` steps).
 
 ## Locally Run Software
 - **macOS (Apple Silicon `arm64`)** with AppleClang `21.0.0.21000334`, Spack `ci-dependencies` (`dd4hep@1.38`, `geant4@11.4.3`, `root@6.40.04`, `edm4hep@1.2`, `podio@1.9`, `sqlite@3.54.1`, `cmake@4.4`, Python `3.14.10`):
