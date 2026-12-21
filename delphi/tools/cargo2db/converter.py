@@ -99,6 +99,67 @@ def _extract_record_transform(rec: CargoRecord) -> Transform3D | None:
     return None
 
 
+def _classify_delphi_sensitivity(
+    subsystem: str,
+    path: str,
+    material_name: str | None,
+    has_children: bool,
+) -> tuple[bool, str | None]:
+    """Identify active sensitive DELPHI volumes and their DD4hep SD type ('tracker' | 'calorimeter')."""
+    if not material_name:
+        return False, None
+    sub = subsystem.upper()
+    mat = material_name.upper()
+    leaf = _leaf_name(path).upper()
+    depth = len([p for p in path.split("/") if p])
+
+    # Trackers & Particle ID / Timing / Muon chambers -> SimTrackerHitCollection
+    if sub == "VD" and mat == "SI**":
+        return True, "tracker"
+    if sub == "ID" and leaf == "GASV" and mat in ("IDCO", "ARM5"):
+        return True, "tracker"
+    if sub == "TPC" and mat == "ARM2":
+        return True, "tracker"
+    if sub == "OD" and mat == "ODA2":
+        return True, "tracker"
+    if sub in ("FCA1", "FCA2") and mat == "GASM":
+        return True, "tracker"
+    if sub in ("FCB1", "FCB2") and mat == "FBPA":
+        return True, "tracker"
+    if sub == "RIB" and not has_children and mat in ("FREG", "LFRE"):
+        return True, "tracker"
+    if sub in ("RIF1", "RIF2") and not has_children and mat in ("DFGA", "FREG", "LFRE"):
+        return True, "tracker"
+    if sub == "TOF" and mat == "SCIN":
+        return True, "tracker"
+    if sub == "HOF2" and mat == "SCIN":
+        return True, "tracker"
+    if sub in ("MUB1", "MUB2", "MUB3") and mat == "MBGM":
+        return True, "tracker"
+    if sub in ("MUF1", "MUF2", "MUF3", "MUF4") and mat == "MFGM":
+        return True, "tracker"
+    if sub == "MUS" and mat == "TUBE":
+        return True, "tracker"
+
+    # Calorimeters -> SimCalorimeterHitCollection
+    if sub == "HPC" and ((mat == "HPAV" and depth == 2) or mat == "SCTL"):
+        return True, "calorimeter"
+    if sub in ("EMF1", "EMF2") and not has_children and mat == "EMAV":
+        return True, "calorimeter"
+    if sub == "HAB" and mat == "TUBE":
+        return True, "calorimeter"
+    if sub in ("HAF3", "HAF4") and mat == "TUBE":
+        return True, "calorimeter"
+    if sub == "STC" and not has_children and mat in ("HOAV", "SI**"):
+        return True, "calorimeter"
+    if sub in ("LUM1", "LUM2", "LUM3", "LUM4") and mat == "LSI*":
+        return True, "calorimeter"
+    if sub in ("TAG1", "TAG2") and mat == "SCIN":
+        return True, "calorimeter"
+
+    return False, None
+
+
 def _extract_own_material(rec: CargoRecord) -> str | None:
     mats = rec.get_tokens("MATS")
     if mats:
@@ -499,6 +560,9 @@ def write_cargo_database(
 
                     # Distinct LogicalVolume reusing template's solid (material override or own children)
                     lv_name = alloc_name(_canonical_name_from_path(path), used_lvol_names)
+                    sub = _subsystem_from_path(path)
+                    final_mat = None if tpl.is_assembly else eff_mat
+                    is_sens, sens_type = _classify_delphi_sensitivity(sub, path, final_mat, has_own_children)
                     src_info: dict[str, Any] = {"repl_target": tgt_path}
                     if rec.valid_from:
                         src_info["valid_from"] = rec.valid_from
@@ -506,9 +570,11 @@ def write_cargo_database(
                         epoch_id,
                         LogicalVolume(
                             name=lv_name,
-                            subsystem=_subsystem_from_path(path),
+                            subsystem=sub,
                             solid_name=tpl.solid_name,
-                            material_name=None if tpl.is_assembly else eff_mat,
+                            material_name=final_mat,
+                            is_sensitive=is_sens,
+                            sensitive_type=sens_type,
                             source_path=path,
                             source=src_info,
                         ),
@@ -542,6 +608,8 @@ def write_cargo_database(
                 mat_name = ensure_material(DEFAULT_MATERIAL_NAME)
 
             lv_name = alloc_name(_canonical_name_from_path(path), used_lvol_names)
+            sub = _subsystem_from_path(path)
+            is_sens, sens_type = _classify_delphi_sensitivity(sub, path, mat_name, has_own_children)
             src_meta2: dict[str, Any] = {}
             if rec.valid_from:
                 src_meta2["valid_from"] = rec.valid_from
@@ -554,9 +622,11 @@ def write_cargo_database(
                 epoch_id,
                 LogicalVolume(
                     name=lv_name,
-                    subsystem=_subsystem_from_path(path),
+                    subsystem=sub,
                     solid_name=sname,
                     material_name=mat_name,
+                    is_sensitive=is_sens,
+                    sensitive_type=sens_type,
                     source_path=path,
                     source=src_meta2 or None,
                 ),

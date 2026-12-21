@@ -75,7 +75,7 @@ def main() -> int:
             f'source "{setup_sh}" && '
             f'DELPHI_SQLITE_DB="{db_path}" '
             f'geoPluginRun -input "{compact_xml}" '
-            f"-plugin DD4hep_DetectorCheck -name DELPHI -geometry -structure"
+            f"-plugin DD4hep_DetectorCheck -geometry -structure"
         )
         run(["bash", "-c", shell_cmd])
     else:
