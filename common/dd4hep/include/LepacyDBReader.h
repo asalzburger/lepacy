@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -126,10 +127,15 @@ struct LoadOptions {
   std::string experiment;  // optional if tag is unique
   std::string tag;         // optional if DB contains a single epoch
   std::string mode{"clean"};  // 'clean' | 'raw'
-  std::unordered_set<std::string> subsystems;  // empty = load all subsystems
+  std::unordered_set<std::string> subsystems;          // empty = load all subsystems
+  std::unordered_set<std::string> exclude_subsystems;  // optional exclusion list
 };
 
 /// Single-pass bulk loader for one epoch of a canonical LEPacy SQLite DB.
 EpochData loadEpochFromSQLite(const LoadOptions& opts);
+
+/// Process-local cached loader for the full unfiltered epoch `(db_path, experiment, tag, mode)`.
+/// Avoids re-reading SQLite when multiple `<detector>` elements share one DB file.
+std::shared_ptr<const EpochData> loadEpochCached(const LoadOptions& opts);
 
 }  // namespace lepacy

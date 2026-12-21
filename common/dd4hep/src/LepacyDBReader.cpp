@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -260,10 +261,14 @@ EpochData loadEpochFromSQLite(const LoadOptions& opts) {
     }
   }
 
-  // 6. Placements (mode IN ('both', opts.mode)), optional subsystem filtering on root daughters
+  // 6. Placements (mode IN ('both', opts.mode)), optional subsystem include/exclude filtering on root daughters
   std::unordered_set<std::string> sub_filter;
   for (const auto& s : opts.subsystems) {
     if (!s.empty()) sub_filter.insert(toUpper(s));
+  }
+  std::unordered_set<std::string> excl_filter;
+  for (const auto& s : opts.exclude_subsystems) {
+    if (!s.empty()) excl_filter.insert(toUpper(s));
   }
   {
     auto stmt = prepare(
@@ -305,10 +310,12 @@ EpochData loadEpochFromSQLite(const LoadOptions& opts) {
 
     data.total_placements = data.root_placements.size();
     for (auto& p : all_non_roots) {
-      if (!sub_filter.empty() && root_lvol_ids.count(*p.parent_vol_id) > 0) {
+      if ((!sub_filter.empty() || !excl_filter.empty()) && root_lvol_ids.count(*p.parent_vol_id) > 0) {
         auto it = data.logical_volumes.find(p.child_vol_id);
-        if (it != data.logical_volumes.end() && sub_filter.count(toUpper(it->second.subsystem)) == 0) {
-          continue;
+        if (it != data.logical_volumes.end()) {
+          std::string up = toUpper(it->second.subsystem);
+          if (!sub_filter.empty() && sub_filter.count(up) == 0) continue;
+          if (!excl_filter.empty() && excl_filter.count(up) > 0) continue;
         }
       }
       data.children_by_parent[*p.parent_vol_id].push_back(std::move(p));
@@ -341,6 +348,29 @@ EpochData loadEpochFromSQLite(const LoadOptions& opts) {
   }
 
   return data;
+}
+
+std::shared_ptr<const EpochData> loadEpochCached(const LoadOptions& opts) {
+  static std::mutex cache_mutex;
+  static std::unordered_map<std::string, std::shared_ptr<const EpochData>> cache;
+
+  std::string key = opts.db_path + "|" + opts.experiment + "|" + opts.tag + "|" + opts.mode;
+  {
+    std::lock_guard<std::mutex> lock(cache_mutex);
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+  }
+
+  LoadOptions full_opts;
+  full_opts.db_path = opts.db_path;
+  full_opts.experiment = opts.experiment;
+  full_opts.tag = opts.tag;
+  full_opts.mode = opts.mode;
+  auto loaded = std::make_shared<EpochData>(loadEpochFromSQLite(full_opts));
+
+  std::lock_guard<std::mutex> lock(cache_mutex);
+  auto [it, inserted] = cache.emplace(std::move(key), loaded);
+  return it->second;
 }
 
 }  // namespace lepacy

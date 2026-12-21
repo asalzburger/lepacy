@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 
 namespace {
 
@@ -40,9 +41,24 @@ std::string getStringAttr(const dd4hep::xml::DetElement& x_det, const char* attr
   return x_det.hasAttr(key) ? x_det.attr<std::string>(key) : def;
 }
 
+std::unordered_set<std::string> parseCsvSet(const std::string& csv) {
+  std::unordered_set<std::string> out;
+  if (csv.empty()) return out;
+  std::stringstream ss(csv);
+  std::string item;
+  while (std::getline(ss, item, ',')) {
+    std::size_t a = item.find_first_not_of(" \t");
+    std::size_t b = item.find_last_not_of(" \t");
+    if (a != std::string::npos) {
+      out.insert(item.substr(a, b - a + 1));
+    }
+  }
+  return out;
+}
+
 dd4hep::Ref_t create_lepacy_sqlite_detector(dd4hep::Detector& description,
                                             dd4hep::xml::Handle_t e,
-                                            dd4hep::SensitiveDetector /*sens*/) {
+                                            dd4hep::SensitiveDetector sens) {
   dd4hep::xml::DetElement x_det = e;
   std::string det_name = x_det.nameStr();
   int det_id = x_det.hasAttr(_U(id)) ? x_det.id() : 1;
@@ -54,19 +70,6 @@ dd4hep::Ref_t create_lepacy_sqlite_detector(dd4hep::Detector& description,
   std::string mode = getStringAttr(x_det, "mode");
   if (!mode.empty()) lopts.mode = mode;
 
-  std::string subs = getStringAttr(x_det, "subsystems");
-  if (!subs.empty()) {
-    std::stringstream ss(subs);
-    std::string item;
-    while (std::getline(ss, item, ',')) {
-      std::size_t a = item.find_first_not_of(" \t");
-      std::size_t b = item.find_last_not_of(" \t");
-      if (a != std::string::npos) {
-        lopts.subsystems.insert(item.substr(a, b - a + 1));
-      }
-    }
-  }
-
   lepacy::BuildOptions bopts;
   bool dedup = parseBoolAttr(x_det, "deduplicate", true);
   bopts.deduplicate_solids = parseBoolAttr(x_det, "deduplicate_solids", dedup);
@@ -74,6 +77,11 @@ dd4hep::Ref_t create_lepacy_sqlite_detector(dd4hep::Detector& description,
   bopts.load_fields = parseBoolAttr(x_det, "load_field", true);
   bopts.create_subsystem_vis = parseBoolAttr(x_det, "color_subsystems", true);
   bopts.promote_disjoint_mothers = parseBoolAttr(x_det, "promote_disjoint_mothers", true);
+  bopts.unwrap_root = parseBoolAttr(x_det, "unwrap_root", false);
+  bopts.subsystems = parseCsvSet(getStringAttr(x_det, "subsystems"));
+  bopts.exclude_subsystems = parseCsvSet(getStringAttr(x_det, "exclude_subsystems"));
+  bopts.sens = sens;
+  bopts.sensitive_type_override = getStringAttr(x_det, "sensitive_type");
   bopts.verbose = parseBoolAttr(x_det, "verbose", true);
 
   return lepacy::buildGeometryFromSQLite(description, lopts, det_name, det_id, bopts);
