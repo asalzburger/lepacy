@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -32,6 +33,16 @@ namespace lepacy {
 namespace {
 
 using json = nlohmann::json;
+
+constexpr std::array<const char*, 10> kDepthFieldNames = {
+    "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10"};
+
+std::string toUpper(std::string s) {
+  for (char& ch : s) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+  return s;
+}
 
 /// Sanitize a name for TGeo / DD4hep (safe inside TGeoCompositeShape formulas).
 std::string sanitizeName(const std::string& raw) {
@@ -64,6 +75,22 @@ std::string subsystemFamily(const std::string& sub) {
     f.pop_back();
   }
   return f.empty() ? sub : f;
+}
+
+RigidTransform composeRigid(const RigidTransform& a, const RigidTransform& b) noexcept {
+  if (a.isIdentity()) return b;
+  if (b.isIdentity()) return a;
+  RigidTransform out;
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      out.r[3 * i + j] =
+          a.r[3 * i + 0] * b.r[0 + j] + a.r[3 * i + 1] * b.r[3 + j] + a.r[3 * i + 2] * b.r[6 + j];
+    }
+  }
+  out.tx = a.r[0] * b.tx + a.r[1] * b.ty + a.r[2] * b.tz + a.tx;
+  out.ty = a.r[3] * b.tx + a.r[4] * b.ty + a.r[5] * b.tz + a.ty;
+  out.tz = a.r[6] * b.tx + a.r[7] * b.ty + a.r[8] * b.tz + a.tz;
+  return out;
 }
 
 /// Quantized transform signature for exact structural deduplication (0.1 um / 1e-7 rot).
@@ -176,17 +203,25 @@ class BuilderContext {
                  const EpochData& data,
                  const BuildOptions& opts,
                  BuildStats& stats)
-      : desc_(desc), data_(data), opts_(opts), stats_(stats) {
+      : desc_(desc), data_(data), opts_(opts), stats_(stats), sens_(opts.sens) {
     stats_.db_materials = data_.materials.size();
     stats_.db_solids = data_.solids.size();
     stats_.db_logical_volumes = data_.logical_volumes.size();
 
-    // Pre-size hash tables to avoid rehashing on large detectors (e.g. DELPHI ~8.7k volumes)
     material_cache_.reserve(data_.materials.size() * 2 + 16);
-    solid_by_db_id_.reserve(data_.solids.size() * 2 + 16);
-    solid_by_sig_.reserve(data_.solids.size() * 2 + 16);
-    vol_by_db_id_.reserve(data_.logical_volumes.size() * 2 + 16);
-    vol_by_sig_.reserve(data_.logical_volumes.size() * 2 + 16);
+    solid_by_db_id_.reserve(data_.solids.size() + 16);
+    solid_by_sig_.reserve(data_.solids.size() + 16);
+    vol_by_key_.reserve(data_.logical_volumes.size() + 16);
+    vol_by_sig_.reserve(data_.logical_volumes.size() + 16);
+    has_sens_cache_.reserve(data_.logical_volumes.size() + 16);
+    has_foreign_cache_.reserve(data_.logical_volumes.size() + 16);
+
+    for (const auto& s : opts_.subsystems) {
+      if (!s.empty()) sub_include_.insert(toUpper(s));
+    }
+    for (const auto& s : opts_.exclude_subsystems) {
+      if (!s.empty()) sub_exclude_.insert(toUpper(s));
+    }
 
     TGeoManager& mgr = desc_.manager();
     if (auto* et = mgr.GetElementTable()) {
@@ -195,6 +230,122 @@ class BuilderContext {
     if (auto* meds = mgr.GetListOfMedia()) {
       next_medium_id_ = meds->GetEntries() + 100;
     }
+
+    if (sens_.isValid() && !opts_.sensitive_type_override.empty()) {
+      sens_.setType(opts_.sensitive_type_override);
+      sd_type_configured_ = true;
+    }
+  }
+
+  bool subsystemAccepted(const std::string& sub) const {
+    if (sub_include_.empty() && sub_exclude_.empty()) return true;
+    std::string up = toUpper(sub);
+    if (!sub_include_.empty() && sub_include_.count(up) == 0) return false;
+    if (!sub_exclude_.empty() && sub_exclude_.count(up) > 0) return false;
+    return true;
+  }
+
+  /// Return true if `lvol_id` is a non-sensitive Air/Vacuum/Assembly container
+  /// with at least one daughter (safe to transparently unwrap when separating
+  /// nested subdetectors into per-subdetector DetElements without introducing
+  /// overlapping air envelopes).
+  bool isTransparentContainer(int64_t lvol_id) const {
+    const auto lit = data_.logical_volumes.find(lvol_id);
+    if (lit == data_.logical_volumes.end()) return false;
+    const LogicalVolumeRecord& rec = lit->second;
+    if (rec.is_sensitive) return false;
+    auto cit = data_.children_by_parent.find(lvol_id);
+    if (cit == data_.children_by_parent.end() || cit->second.empty()) return false;
+
+    const auto sit = data_.solids.find(rec.solid_id);
+    if (sit != data_.solids.end() && sit->second.shape_type == "assembly") {
+      return true;
+    }
+    if (!rec.material_id.has_value()) return true;
+    const auto mit = data_.materials.find(*rec.material_id);
+    if (mit == data_.materials.end()) return true;
+    const MaterialRecord& mat = mit->second;
+    if (mat.state == "vacuum" || mat.density_g_cm3 <= 1e-12) return true;
+    std::string mup = toUpper(mat.name);
+    return mup == "AIR" || mup == "VACUUM";
+  }
+
+  /// Return true if `lvol_id` or any descendant belongs to a subsystem rejected
+  /// by the active include/exclude filter.
+  bool hasForeignSubsystemInSubtree(int64_t lvol_id) {
+    if (sub_include_.empty() && sub_exclude_.empty()) return false;
+    auto it = has_foreign_cache_.find(lvol_id);
+    if (it != has_foreign_cache_.end()) return it->second;
+
+    has_foreign_cache_[lvol_id] = false;
+    const auto lit = data_.logical_volumes.find(lvol_id);
+    if (lit == data_.logical_volumes.end()) return false;
+
+    bool found = !subsystemAccepted(lit->second.subsystem);
+    auto cit = data_.children_by_parent.find(lvol_id);
+    if (cit != data_.children_by_parent.end()) {
+      for (const PlacementRecord& pl : cit->second) {
+        if (hasForeignSubsystemInSubtree(pl.child_vol_id)) {
+          found = true;
+        }
+      }
+    }
+    has_foreign_cache_[lvol_id] = found;
+    return found;
+  }
+
+  struct UnwrappedRoot {
+    int64_t vol_id{0};
+    RigidTransform transform;
+  };
+
+  /// Recursively collect maximal matching subtrees under `parent_vol_id`,
+  /// unwrapping transparent Air/Vacuum/Assembly envelopes (such as ALEPH's
+  /// `CDET`, `ECEA`/`ECEB`, and `HCBL`/`HBAL`/`HBAR`) while accumulating exact
+  /// rigid transforms so nested subdetectors (e.g. `VD`/`IT`/`TP` inside `CDET`,
+  /// `MUB1` inside `HBAR`) become clean, non-overlapping top-level placements.
+  void collectSubtreeRoots(int64_t parent_vol_id,
+                           const RigidTransform& t_acc,
+                           std::vector<UnwrappedRoot>& out) {
+    auto cit = data_.children_by_parent.find(parent_vol_id);
+    if (cit == data_.children_by_parent.end()) return;
+    for (const PlacementRecord& pl : cit->second) {
+      const auto lit = data_.logical_volumes.find(pl.child_vol_id);
+      if (lit == data_.logical_volumes.end()) continue;
+      RigidTransform t_child = composeRigid(t_acc, pl.transform);
+      if (subsystemAccepted(lit->second.subsystem)) {
+        if (isTransparentContainer(pl.child_vol_id) && hasForeignSubsystemInSubtree(pl.child_vol_id)) {
+          collectSubtreeRoots(pl.child_vol_id, t_child, out);
+        } else {
+          out.push_back(UnwrappedRoot{pl.child_vol_id, t_child});
+        }
+      } else if (isTransparentContainer(pl.child_vol_id)) {
+        collectSubtreeRoots(pl.child_vol_id, t_child, out);
+      }
+    }
+  }
+
+  bool hasSensitiveInSubtree(int64_t lvol_id) {
+    if (!sens_.isValid()) return false;
+    auto it = has_sens_cache_.find(lvol_id);
+    if (it != has_sens_cache_.end()) return it->second;
+
+    // Guard against re-entrancy (already validated acyclic)
+    has_sens_cache_[lvol_id] = false;
+    const auto lit = data_.logical_volumes.find(lvol_id);
+    if (lit == data_.logical_volumes.end()) return false;
+
+    bool found = lit->second.is_sensitive;
+    auto cit = data_.children_by_parent.find(lvol_id);
+    if (cit != data_.children_by_parent.end()) {
+      for (const PlacementRecord& pl : cit->second) {
+        if (hasSensitiveInSubtree(pl.child_vol_id)) {
+          found = true;
+        }
+      }
+    }
+    has_sens_cache_[lvol_id] = found;
+    return found;
   }
 
   dd4hep::Material getOrCreateMaterial(int64_t mat_id) {
@@ -254,7 +405,6 @@ class BuilderContext {
             }
           }
         } else {
-          // Material component: resolve recursively
           auto cid_it = data_.material_id_by_name.find(comp.component_name);
           if (cid_it != data_.material_id_by_name.end() && cid_it->second != mat_id) {
             dd4hep::Material cmat = getOrCreateMaterial(cid_it->second);
@@ -306,7 +456,6 @@ class BuilderContext {
       return solid_by_db_id_.emplace(solid_id, ds).first->second;
     }
 
-    // Build canonical structural signature for solid deduplication
     std::string sig;
     if (rec.shape_type == "boolean") {
       const auto bit = data_.boolean_ops.find(solid_id);
@@ -327,7 +476,7 @@ class BuilderContext {
         }
       }
 
-      std::string sname = allocUniqueName(sanitizeName(rec.name), used_solid_names_);
+      std::string sname = allocUniqueSolidName(sanitizeName(rec.name));
       dd4hep::Solid sol = makeBooleanSolid(sname, bop.op, left.solid, right.solid, bop.transform);
       DedupSolid ds{++next_solid_canonical_id_, false, sol};
       ++stats_.unique_solids;
@@ -344,7 +493,7 @@ class BuilderContext {
       }
     }
 
-    std::string sname = allocUniqueName(sanitizeName(rec.name), used_solid_names_);
+    std::string sname = allocUniqueSolidName(sanitizeName(rec.name));
     dd4hep::Solid sol = makePrimitiveSolid(sname, rec.shape_type, rec.params_json);
     DedupSolid ds{++next_solid_canonical_id_, false, sol};
     ++stats_.unique_solids;
@@ -355,13 +504,25 @@ class BuilderContext {
   struct DedupVolume {
     std::size_t canonical_id{0};
     bool is_empty_assembly{false};
+    bool has_sensitive{false};
     dd4hep::Volume volume;
   };
 
   /// Bottom-up post-order construction & structural deduplication of DD4hep Volumes.
-  const DedupVolume& getOrCreateVolume(int64_t lvol_id) {
-    auto it = vol_by_db_id_.find(lvol_id);
-    if (it != vol_by_db_id_.end()) return it->second;
+  /// `depth` is the depth of this volume below the subdetector's `system` placement
+  /// (so its direct children sit at `depth + 1`, getting PhysVolID field `d{depth+1}`
+  /// whenever they lead to sensitive volumes).
+  const DedupVolume& getOrCreateVolume(int64_t lvol_id, int depth, bool filter_children_by_subsystem = false) {
+    const bool subtree_sens = hasSensitiveInSubtree(lvol_id);
+    // Passive volumes deduplicate depth-independently; sensitive branches include depth
+    // so `d1..d6` PhysVolID bitfields never collide across depths.
+    const int cache_depth = (subtree_sens && !filter_children_by_subsystem) ? depth : -1;
+    const uint64_t vkey = (static_cast<uint64_t>(lvol_id) << 8) ^
+                          static_cast<uint64_t>((cache_depth + 2) & 0x7F) ^
+                          (filter_children_by_subsystem ? 0x80ULL : 0ULL);
+
+    auto it = vol_by_key_.find(vkey);
+    if (it != vol_by_key_.end()) return it->second;
 
     const auto lit = data_.logical_volumes.find(lvol_id);
     if (lit == data_.logical_volumes.end()) {
@@ -370,9 +531,9 @@ class BuilderContext {
     const LogicalVolumeRecord& rec = lit->second;
     const DedupSolid& dsol = getOrCreateSolid(rec.solid_id);
 
-    // First build/deduplicate all children (post-order)
     struct ResolvedChild {
       std::size_t child_canonical_id{0};
+      bool has_sensitive{false};
       dd4hep::Volume child_vol;
       const PlacementRecord* placement{nullptr};
       std::string tkey;
@@ -382,25 +543,27 @@ class BuilderContext {
     if (cit != data_.children_by_parent.end()) {
       children.reserve(cit->second.size());
       for (const PlacementRecord& pl : cit->second) {
-        const DedupVolume& cvol = getOrCreateVolume(pl.child_vol_id);
+        if (filter_children_by_subsystem) {
+          auto clit = data_.logical_volumes.find(pl.child_vol_id);
+          if (clit != data_.logical_volumes.end() && !subsystemAccepted(clit->second.subsystem)) {
+            continue;
+          }
+        }
+        const DedupVolume& cvol = getOrCreateVolume(pl.child_vol_id, depth + 1, false);
         if (cvol.is_empty_assembly) {
           ++stats_.empty_assemblies_skipped;
           continue;
         }
-        children.push_back(ResolvedChild{cvol.canonical_id, cvol.volume, &pl, transformKey(pl.transform)});
+        children.push_back(
+            ResolvedChild{cvol.canonical_id, cvol.has_sensitive, cvol.volume, &pl, transformKey(pl.transform)});
       }
     }
 
-    // Empty assemblies have no geometry in TGeo/Geant4 -> skip placing them
     if (dsol.is_assembly && children.empty()) {
-      DedupVolume empty_v{0, true, dd4hep::Volume()};
-      return vol_by_db_id_.emplace(lvol_id, empty_v).first->second;
+      DedupVolume empty_v{0, true, false, dd4hep::Volume()};
+      return vol_by_key_.emplace(vkey, empty_v).first->second;
     }
 
-    // Legacy envelope guard: if a non-assembly mother has any daughter whose
-    // bounding box lies completely outside the mother solid, Geant4's
-    // G4SmartVoxelHeader will abort with GeomMgt0002. Promote such broken
-    // containers to an Assembly so all daughters remain placed accurately.
     bool effective_assembly = dsol.is_assembly;
     if (!effective_assembly && opts_.promote_disjoint_mothers && !children.empty()) {
       std::size_t n_disjoint = 0;
@@ -419,6 +582,15 @@ class BuilderContext {
       }
     }
 
+    const bool attach_sd = sens_.isValid() && rec.is_sensitive && !effective_assembly;
+    bool any_child_sens = false;
+    for (const auto& ch : children) {
+      if (ch.has_sensitive) {
+        any_child_sens = true;
+        break;
+      }
+    }
+    const bool vol_has_sens = attach_sd || any_child_sens;
     const std::string family = subsystemFamily(rec.subsystem);
 
     // Compute canonical bottom-up structural signature for Volume deduplication
@@ -427,7 +599,8 @@ class BuilderContext {
       std::ostringstream os;
       os << (effective_assembly ? 'A' : 'V') << '|' << (effective_assembly ? 0 : dsol.canonical_id) << '|'
          << (effective_assembly ? -1 : (rec.material_id.has_value() ? *rec.material_id : -1)) << '|'
-         << (rec.is_sensitive ? 1 : 0) << '|' << rec.sensitive_type;
+         << (attach_sd ? 1 : 0) << '|' << (attach_sd ? rec.sensitive_type : std::string{}) << '|'
+         << (any_child_sens ? depth : -1);
       if (opts_.create_subsystem_vis) {
         os << '|' << family;
       }
@@ -448,12 +621,12 @@ class BuilderContext {
       auto dup_it = vol_by_sig_.find(vsig);
       if (dup_it != vol_by_sig_.end()) {
         ++stats_.reused_volumes;
-        return vol_by_db_id_.emplace(lvol_id, dup_it->second).first->second;
+        return vol_by_key_.emplace(vkey, dup_it->second).first->second;
       }
     }
 
     // Create the unique DD4hep Volume (or Assembly) once
-    std::string vname = allocUniqueName(sanitizeName(rec.name), used_vol_names_);
+    std::string vname = allocUniqueVolName(sanitizeName(rec.name));
     dd4hep::Volume vol;
     if (effective_assembly) {
       vol = dd4hep::Assembly(vname);
@@ -467,18 +640,40 @@ class BuilderContext {
       vol.setVisAttributes(getOrCreateSubsystemVis(family, rec.subsystem));
     }
 
-    // Place every surviving child with unique copy numbers per child Volume pointer
-    std::unordered_map<const TGeoVolume*, int> copy_counts;
-    copy_counts.reserve(children.size() + 1);
-    for (const auto& ch : children) {
-      int copy_no = copy_counts[ch.child_vol.ptr()]++;
-      placeFast(vol, ch.child_vol, copy_no, ch.placement->transform, stats_);
+    if (attach_sd) {
+      if (!sd_type_configured_) {
+        std::string stype = rec.sensitive_type.empty() ? "tracker" : rec.sensitive_type;
+        sens_.setType(stype);
+        sd_type_configured_ = true;
+      }
+      vol.setSensitiveDetector(sens_);
+      ++stats_.sensitive_volumes;
     }
 
-    DedupVolume dv{++next_vol_canonical_id_, false, vol};
+    // Place every surviving child with unique copy numbers per child Volume pointer,
+    // and monotonic PhysVolID bitfield indices on sensitive branches.
+    std::unordered_map<const TGeoVolume*, int> copy_counts;
+    copy_counts.reserve(children.size() + 1);
+    int sens_sibling_idx = 1;
+    const int child_depth = depth + 1;
+    const char* depth_field =
+        (child_depth >= 1 && child_depth <= static_cast<int>(kDepthFieldNames.size()))
+            ? kDepthFieldNames[static_cast<std::size_t>(child_depth - 1)]
+            : nullptr;
+
+    for (const auto& ch : children) {
+      int copy_no = copy_counts[ch.child_vol.ptr()]++;
+      dd4hep::PlacedVolume pv = placeFast(vol, ch.child_vol, copy_no, ch.placement->transform, stats_);
+      if (ch.has_sensitive && depth_field) {
+        pv.addPhysVolID(depth_field, sens_sibling_idx++);
+        ++stats_.sensitive_placements;
+      }
+    }
+
+    DedupVolume dv{++next_vol_canonical_id_, false, vol_has_sens, vol};
     ++stats_.unique_volumes;
     if (opts_.deduplicate_volumes) vol_by_sig_.emplace(vsig, dv);
-    return vol_by_db_id_.emplace(lvol_id, dv).first->second;
+    return vol_by_key_.emplace(vkey, dv).first->second;
   }
 
   void addMagneticFields() {
@@ -508,12 +703,27 @@ class BuilderContext {
     }
   }
 
- private:
-  static std::string allocUniqueName(const std::string& base, std::unordered_set<std::string>& used) {
-    if (used.insert(base).second) return base;
+  std::string allocUniqueVolName(const std::string& base) {
+    TGeoManager& mgr = desc_.manager();
+    if (used_vol_names_.count(base) == 0 && !mgr.GetVolume(base.c_str())) {
+      used_vol_names_.insert(base);
+      return base;
+    }
     for (std::size_t k = 2;; ++k) {
       std::string cand = base + "_" + std::to_string(k);
-      if (used.insert(cand).second) return cand;
+      if (used_vol_names_.count(cand) == 0 && !mgr.GetVolume(cand.c_str())) {
+        used_vol_names_.insert(cand);
+        return cand;
+      }
+    }
+  }
+
+ private:
+  std::string allocUniqueSolidName(const std::string& base) {
+    if (used_solid_names_.insert(base).second) return base;
+    for (std::size_t k = 2;; ++k) {
+      std::string cand = base + "_" + std::to_string(k);
+      if (used_solid_names_.insert(cand).second) return cand;
     }
   }
 
@@ -525,11 +735,10 @@ class BuilderContext {
     dd4hep::VisAttr va = desc_.visAttributes(vname);
     if (!va.isValid()) {
       va = dd4hep::VisAttr(vname);
-      if (family == "DELF" || raw_sub == "DELF") {
+      if (family == "DELF" || raw_sub == "DELF" || family == "ALEF" || raw_sub == "ALEF") {
         va.setVisible(false);
         va.setShowDaughters(true);
       } else {
-        // Deterministic, high-contrast palette per subsystem family
         static const float kPalette[][3] = {
             {0.20f, 0.60f, 0.90f}, {0.90f, 0.35f, 0.25f}, {0.25f, 0.75f, 0.40f},
             {0.92f, 0.72f, 0.18f}, {0.62f, 0.38f, 0.85f}, {0.18f, 0.78f, 0.78f},
@@ -616,7 +825,6 @@ class BuilderContext {
         rmin[i] *= dd4hep::mm;
         rmax[i] *= dd4hep::mm;
       }
-      // Note DD4hep::Polycone order: (name, startPhi, deltaPhi, rmin, rmax, z)
       return dd4hep::Polycone(name, phi0, dphi, rmin, rmax, z);
     }
 
@@ -632,7 +840,6 @@ class BuilderContext {
         rmin[i] *= dd4hep::mm;
         rmax[i] *= dd4hep::mm;
       }
-      // Note DD4hep::Polyhedra order: (name, nsides, startPhi, deltaPhi, z, rmin, rmax)
       return dd4hep::Polyhedra(name, nsides, phi0, dphi, z, rmin, rmax);
     }
 
@@ -729,6 +936,11 @@ class BuilderContext {
   const EpochData& data_;
   const BuildOptions& opts_;
   BuildStats& stats_;
+  dd4hep::SensitiveDetector sens_;
+  bool sd_type_configured_{false};
+
+  std::unordered_set<std::string> sub_include_;
+  std::unordered_set<std::string> sub_exclude_;
 
   int next_medium_id_{100};
   std::size_t next_solid_canonical_id_{0};
@@ -737,8 +949,10 @@ class BuilderContext {
   std::unordered_map<int64_t, dd4hep::Material> material_cache_;
   std::unordered_map<int64_t, DedupSolid> solid_by_db_id_;
   std::unordered_map<std::string, DedupSolid> solid_by_sig_;
-  std::unordered_map<int64_t, DedupVolume> vol_by_db_id_;
+  std::unordered_map<uint64_t, DedupVolume> vol_by_key_;
   std::unordered_map<std::string, DedupVolume> vol_by_sig_;
+  std::unordered_map<int64_t, bool> has_sens_cache_;
+  std::unordered_map<int64_t, bool> has_foreign_cache_;
   std::unordered_map<std::string, dd4hep::VisAttr> vis_by_family_;
   std::unordered_set<std::string> used_solid_names_;
   std::unordered_set<std::string> used_vol_names_;
@@ -766,25 +980,92 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
                              "' has no root placements (parent_vol_id IS NULL)");
   }
 
-  if (data.root_placements.size() == 1) {
+  if (opts.unwrap_root && data.root_placements.size() == 1) {
+    // Unwrap the single detector envelope (e.g. DELPHI /DELF or ALEPH /ALEF and
+    // any nested transparent air containers like CDET/ECEA/ECEB/HCBL/HBAR) and
+    // place the selected maximal subtrees directly under `world` for this DetElement.
+    const PlacementRecord& root_pl = data.root_placements.front();
+    std::vector<BuilderContext::UnwrappedRoot> selected;
+    ctx.collectSubtreeRoots(root_pl.child_vol_id, RigidTransform{}, selected);
+
+    if (selected.empty()) {
+      if (opts.verbose) {
+        dd4hep::printout(dd4hep::INFO, "LepacyDD4hep",
+                         "Subdetector %s (%s:%s): no matching subsystems in DB (placing empty assembly)",
+                         det_name.c_str(), data.experiment.c_str(), data.tag.c_str());
+      }
+      std::string empty_name = ctx.allocUniqueVolName(sanitizeName(det_name) + "_empty");
+      dd4hep::Assembly empty_asm(empty_name);
+      dd4hep::PlacedVolume pv = world.placeVolume(empty_asm);
+      pv.addPhysVolID("system", det_id);
+      sdet.setPlacement(pv);
+    } else if (selected.size() == 1) {
+      const auto& item = selected.front();
+      const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/0, false);
+      if (!sub_vol.is_empty_assembly) {
+        RigidTransform t_world = composeRigid(root_pl.transform, item.transform);
+        dd4hep::PlacedVolume pv = placeFast(world, sub_vol.volume, det_id, t_world, stats);
+        pv.addPhysVolID("system", det_id);
+        sdet.setPlacement(pv);
+      } else {
+        std::string empty_name = ctx.allocUniqueVolName(sanitizeName(det_name) + "_empty");
+        dd4hep::Assembly empty_asm(empty_name);
+        dd4hep::PlacedVolume pv = world.placeVolume(empty_asm);
+        pv.addPhysVolID("system", det_id);
+        sdet.setPlacement(pv);
+      }
+    } else {
+      std::string env_name = ctx.allocUniqueVolName(sanitizeName(det_name) + "_envelope");
+      dd4hep::Assembly envelope(env_name);
+      std::unordered_map<const TGeoVolume*, int> copy_counts;
+      int sens_d1 = 1;
+      std::size_t placed_in_env = 0;
+      for (const auto& item : selected) {
+        const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/1, false);
+        if (sub_vol.is_empty_assembly) {
+          ++stats.empty_assemblies_skipped;
+          continue;
+        }
+        int copy_no = copy_counts[sub_vol.volume.ptr()]++;
+        dd4hep::PlacedVolume cpv = placeFast(envelope, sub_vol.volume, copy_no, item.transform, stats);
+        if (sub_vol.has_sensitive) {
+          cpv.addPhysVolID("d1", sens_d1++);
+          ++stats.sensitive_placements;
+        }
+        ++placed_in_env;
+      }
+      dd4hep::PlacedVolume pv = (placed_in_env > 0)
+                                    ? placeFast(world, envelope, det_id, root_pl.transform, stats)
+                                    : world.placeVolume(envelope);
+      pv.addPhysVolID("system", det_id);
+      sdet.setPlacement(pv);
+    }
+  } else if (data.root_placements.size() == 1) {
     const PlacementRecord& rp = data.root_placements.front();
-    const auto& root_vol = ctx.getOrCreateVolume(rp.child_vol_id);
+    const bool has_filter = !opts.subsystems.empty() || !opts.exclude_subsystems.empty();
+    const auto& root_vol = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/0, has_filter);
     if (!root_vol.is_empty_assembly) {
       dd4hep::PlacedVolume pv = placeFast(world, root_vol.volume, rp.copy_no, rp.transform, stats);
       pv.addPhysVolID("system", det_id);
       sdet.setPlacement(pv);
     }
   } else {
-    dd4hep::Assembly envelope(sanitizeName(det_name) + "_envelope");
+    std::string env_name = ctx.allocUniqueVolName(sanitizeName(det_name) + "_envelope");
+    dd4hep::Assembly envelope(env_name);
     std::unordered_map<const TGeoVolume*, int> copy_counts;
+    int sens_d1 = 1;
     for (const PlacementRecord& rp : data.root_placements) {
-      const auto& rv = ctx.getOrCreateVolume(rp.child_vol_id);
+      const auto& rv = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/1, false);
       if (rv.is_empty_assembly) {
         ++stats.empty_assemblies_skipped;
         continue;
       }
       int copy_no = copy_counts[rv.volume.ptr()]++;
-      placeFast(envelope, rv.volume, copy_no, rp.transform, stats);
+      dd4hep::PlacedVolume cpv = placeFast(envelope, rv.volume, copy_no, rp.transform, stats);
+      if (rv.has_sensitive) {
+        cpv.addPhysVolID("d1", sens_d1++);
+        ++stats.sensitive_placements;
+      }
     }
     dd4hep::PlacedVolume pv = world.placeVolume(envelope);
     pv.addPhysVolID("system", det_id);
@@ -796,13 +1077,12 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
 
   if (opts.verbose) {
     dd4hep::printout(dd4hep::INFO, "LepacyDD4hep",
-                     "Built %s:%s (%s) in %.1f ms | materials: %zu | solids: %zu -> %zu unique (%zu reused) | "
-                     "volumes: %zu -> %zu unique (%zu reused, %zu empty asm skipped) | placements: %zu "
-                     "(id=%zu, tr=%zu, rot=%zu, gen=%zu) | fields: %zu",
+                     "Built %s:%s (%s) in %.1f ms | materials: %zu | solids: %zu unique (%zu reused) | "
+                     "volumes: %zu unique (%zu reused, %zu sens) | placements: %zu (id=%zu, tr=%zu, rot=%zu, gen=%zu) "
+                     "| fields: %zu",
                      data.experiment.c_str(), data.tag.c_str(), det_name.c_str(), stats.build_time_ms,
-                     stats.created_materials, stats.db_solids, stats.unique_solids, stats.reused_solids,
-                     stats.db_logical_volumes, stats.unique_volumes, stats.reused_volumes,
-                     stats.empty_assemblies_skipped, stats.total_placements, stats.identity_placements,
+                     stats.created_materials, stats.unique_solids, stats.reused_solids, stats.unique_volumes,
+                     stats.reused_volumes, stats.sensitive_volumes, stats.total_placements, stats.identity_placements,
                      stats.translation_placements, stats.rotation_placements, stats.general_placements,
                      stats.magnetic_fields_added);
   }
@@ -820,18 +1100,22 @@ dd4hep::DetElement buildGeometryFromSQLite(dd4hep::Detector& description,
                                            const BuildOptions& build_opts,
                                            BuildStats* out_stats) {
   auto t0 = std::chrono::steady_clock::now();
-  EpochData data = loadEpochFromSQLite(load_opts);
+  auto cached = loadEpochCached(load_opts);
   auto t1 = std::chrono::steady_clock::now();
   double load_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
 
+  BuildOptions eff_opts = build_opts;
+  if (eff_opts.subsystems.empty() && !load_opts.subsystems.empty()) {
+    eff_opts.subsystems = load_opts.subsystems;
+  }
+  if (eff_opts.exclude_subsystems.empty() && !load_opts.exclude_subsystems.empty()) {
+    eff_opts.exclude_subsystems = load_opts.exclude_subsystems;
+  }
+
   BuildStats local_stats;
-  dd4hep::DetElement sdet = buildGeometry(description, data, det_name, det_id, build_opts, &local_stats);
+  dd4hep::DetElement sdet = buildGeometry(description, *cached, det_name, det_id, eff_opts, &local_stats);
   local_stats.load_time_ms = load_ms;
 
-  if (build_opts.verbose) {
-    dd4hep::printout(dd4hep::INFO, "LepacyDD4hep", "SQLite load time: %.1f ms (total %.1f ms)", load_ms,
-                     load_ms + local_stats.build_time_ms);
-  }
   if (out_stats) {
     *out_stats = local_stats;
   }

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <string>
+#include <unordered_set>
 
 namespace lepacy {
 
@@ -21,6 +22,19 @@ struct BuildOptions {
   /// (prevents fatal Geant4 `GeomMgt0002` exceptions on legacy broken envelopes
   /// such as DELPHI's 1-quadrant `/HAB*` container holding 24 full-ring sectors).
   bool promote_disjoint_mothers{true};
+  /// When true and the epoch has a single root envelope (e.g. DELPHI `/DELF`),
+  /// unwrap it and place the selected top-level subsystems directly into `world`
+  /// under this DetElement (enables per-subdetector `<detector>` + `<readout>`
+  /// collections in compact XML without duplicating the root envelope).
+  bool unwrap_root{false};
+  /// Optional in-memory subsystem filters (applied on top of cached EpochData).
+  std::unordered_set<std::string> subsystems;
+  std::unordered_set<std::string> exclude_subsystems;
+  /// Optional DD4hep SensitiveDetector handle bound to this DetElement's readout.
+  dd4hep::SensitiveDetector sens{};
+  /// Optional explicit SD type override ('tracker' | 'calorimeter'); if empty,
+  /// inferred from the sensitive volumes in SQLite.
+  std::string sensitive_type_override;
   bool verbose{false};
 };
 
@@ -38,6 +52,9 @@ struct BuildStats {
   std::size_t empty_assemblies_skipped{0};
   std::size_t promoted_disjoint_mothers{0};
 
+  std::size_t sensitive_volumes{0};
+  std::size_t sensitive_placements{0};
+
   std::size_t total_placements{0};
   std::size_t identity_placements{0};
   std::size_t translation_placements{0};
@@ -50,8 +67,8 @@ struct BuildStats {
   double build_time_ms{0.0};
 };
 
-/// Build DD4hep materials, deduplicated solids/volumes, placements, and magnetic
-/// fields from an already-loaded `EpochData` into `description`.
+/// Build DD4hep materials, deduplicated solids/volumes, placements, sensitive
+/// detectors, and magnetic fields from an already-loaded `EpochData` into `description`.
 ///
 /// Returns the root `DetElement` (named `det_name`, ID `det_id`) placed in
 /// `description.worldVolume()`.
@@ -62,7 +79,8 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
                                  const BuildOptions& opts = {},
                                  BuildStats* out_stats = nullptr);
 
-/// Convenience wrapper: load SQLite epoch and build directly into `description`.
+/// Convenience wrapper: load SQLite epoch (cached across subdetectors) and build
+/// directly into `description`.
 dd4hep::DetElement buildGeometryFromSQLite(dd4hep::Detector& description,
                                            const LoadOptions& load_opts,
                                            const std::string& det_name,
