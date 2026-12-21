@@ -1,0 +1,195 @@
+{
+  "schema": "lepacy.display.v1",
+  "detectorsConfigured": [
+    "aleph",
+    "delphi",
+    "opal",
+    "l3"
+  ],
+  "packs": [
+    {
+      "id": "aleph_lep1_1994",
+      "detector": "aleph",
+      "display": "DALI_F1",
+      "period": "lep1",
+      "year": 1994,
+      "bfieldT": 1.5,
+      "nEvents": 10,
+      "file": "aleph_lep1_1994.json",
+      "sourceEdm4hep": "aleph_lep1_1994.edm4hep.root",
+      "processes": [
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> b bbar",
+        "Z -> b bbar",
+        "Z -> mu+ mu-",
+        "Z -> mu+ mu-",
+        "Z -> e+ e-",
+        "Z -> tau+ tau-"
+      ]
+    },
+    {
+      "id": "aleph_lep2_2000",
+      "detector": "aleph",
+      "display": "DALI_F1",
+      "period": "lep2",
+      "year": 2000,
+      "bfieldT": 1.5,
+      "nEvents": 10,
+      "file": "aleph_lep2_2000.json",
+      "sourceEdm4hep": "aleph_lep2_2000.edm4hep.root",
+      "processes": [
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "Z0 Z0 -> 4f",
+        "Z H (115 GeV, H->bb)",
+        "Z H (115 GeV, H->bb)"
+      ]
+    },
+    {
+      "id": "delphi_lep1_1994",
+      "detector": "delphi",
+      "display": "DELGRA",
+      "period": "lep1",
+      "year": 1994,
+      "bfieldT": 1.23,
+      "nEvents": 10,
+      "file": "delphi_lep1_1994.json",
+      "sourceEdm4hep": "delphi_lep1_1994.edm4hep.root",
+      "processes": [
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> b bbar",
+        "Z -> b bbar",
+        "Z -> mu+ mu-",
+        "Z -> mu+ mu-",
+        "Z -> e+ e-",
+        "Z -> tau+ tau-"
+      ]
+    },
+    {
+      "id": "delphi_lep2_2000",
+      "detector": "delphi",
+      "display": "DELGRA",
+      "period": "lep2",
+      "year": 2000,
+      "bfieldT": 1.23,
+      "nEvents": 10,
+      "file": "delphi_lep2_2000.json",
+      "sourceEdm4hep": "delphi_lep2_2000.edm4hep.root",
+      "processes": [
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "Z0 Z0 -> 4f",
+        "Z H (115 GeV, H->bb)",
+        "Z H (115 GeV, H->bb)"
+      ]
+    },
+    {
+      "id": "l3_lep1_1994",
+      "detector": "l3",
+      "display": "REL3_PLOT",
+      "period": "lep1",
+      "year": 1994,
+      "bfieldT": 0.5,
+      "nEvents": 10,
+      "file": "l3_lep1_1994.json",
+      "sourceEdm4hep": "l3_lep1_1994.edm4hep.root",
+      "processes": [
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> b bbar",
+        "Z -> b bbar",
+        "Z -> mu+ mu-",
+        "Z -> mu+ mu-",
+        "Z -> e+ e-",
+        "Z -> tau+ tau-"
+      ]
+    },
+    {
+      "id": "l3_lep2_2000",
+      "detector": "l3",
+      "display": "REL3_PLOT",
+      "period": "lep2",
+      "year": 2000,
+      "bfieldT": 0.5,
+      "nEvents": 10,
+      "file": "l3_lep2_2000.json",
+      "sourceEdm4hep": "l3_lep2_2000.edm4hep.root",
+      "processes": [
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "Z0 Z0 -> 4f",
+        "Z H (115 GeV, H->bb)",
+        "Z H (115 GeV, H->bb)"
+      ]
+    },
+    {
+      "id": "opal_lep1_1995",
+      "detector": "opal",
+      "display": "GROPE",
+      "period": "lep1",
+      "year": 1995,
+      "bfieldT": 0.435,
+      "nEvents": 10,
+      "file": "opal_lep1_1995.json",
+      "sourceEdm4hep": "opal_lep1_1995.edm4hep.root",
+      "processes": [
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> q qbar",
+        "Z -> b bbar",
+        "Z -> b bbar",
+        "Z -> mu+ mu-",
+        "Z -> mu+ mu-",
+        "Z -> e+ e-",
+        "Z -> tau+ tau-"
+      ]
+    },
+    {
+      "id": "opal_lep2_2000",
+      "detector": "opal",
+      "display": "GROPE",
+      "period": "lep2",
+      "year": 2000,
+      "bfieldT": 0.435,
+      "nEvents": 10,
+      "file": "opal_lep2_2000.json",
+      "sourceEdm4hep": "opal_lep2_2000.edm4hep.root",
+      "processes": [
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> 4 jets",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "W+W- -> q qbar' l nu",
+        "Z0 Z0 -> 4f",
+        "Z H (115 GeV, H->bb)",
+        "Z H (115 GeV, H->bb)"
+      ]
+    }
+  ]
+}

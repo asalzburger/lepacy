@@ -267,8 +267,35 @@ body {
 .control-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.segmented-group,
+.event-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.motif-select {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--phosphor-amber);
+  background: #101319;
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-light);
+  border-bottom: 1px solid var(--bevel-light);
+  padding: 4px 8px;
+  min-width: 195px;
+  max-width: 260px;
+  cursor: pointer;
+}
+
+.motif-select:focus {
+  outline: 1px solid var(--cern-cyan);
 }
 
 .control-prefix {

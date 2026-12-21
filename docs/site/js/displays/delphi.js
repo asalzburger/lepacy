@@ -12,6 +12,15 @@
  * Geant4 / EDM4hep event overlays via renderEvent().
  */
 
+import {
+  aggregatePhiTowers,
+  drawRadialTower,
+  drawTrackPolyline,
+  makePiecewiseRadialMap,
+  projectXY,
+  scaleTowerHeight,
+} from './common.js';
+
 export const DELPHI_META = {
   id: 'delphi',
   name: 'DELPHI',
@@ -126,18 +135,30 @@ export function renderDelphi(ctx, w, h, options = {}, eventData = null) {
   ctx.textBaseline = 'top';
 
   const runStr = eventData ? String(eventData.run ?? '------') : '------';
-  const evtStr = eventData ? String(eventData.event ?? '---') : '---';
+  const evtStr = eventData ? String(eventData.event ?? '---').padStart(3, ' ') : '---';
+  const beamStr = eventData ? `${eventData.eBeamGeV.toFixed(1)} GeV` : '45.6 GeV';
+  const procStr = eventData ? eventData.process : 'NO EVENT';
+  const s = eventData?.summary;
 
   const textX = bannerX + dolphinSize + 15;
   const lineH = (bannerH - 10) / 4;
   const y0 = bannerY + 5;
+  const maxTextW = Math.max(80, bannerX + bannerW - textX - 6);
 
-  ctx.fillText(`DELPHI   Run: ${runStr}  Evt:  ${evtStr}`, textX, y0);
+  ctx.fillText(`DELPHI   Run: ${runStr}  Evt: ${evtStr}`, textX, y0, maxTextW);
   ctx.font = `600 ${fontSize * 0.94}px "IBM Plex Mono", monospace`;
-  ctx.fillText(`Beam:  45.6 GeV      Proc: DD4hep/G4`, textX, y0 + lineH);
-  ctx.fillText(`DAS:   STANDBY       Scan: LEPACY`, textX, y0 + lineH * 2);
+  ctx.fillText(`Beam:  ${beamStr}     Sim: DD4hep/G4`, textX, y0 + lineH, maxTextW);
+  const statsLine = s
+    ? `Trk: ${String(s.nTracks).padStart(2, ' ')}  HPC: ${s.ecalSumEGeV.toFixed(1)}  HAB: ${s.hcalSumEGeV.toFixed(1)} GeV`
+    : 'DAS:   STANDBY       Scan: LEPACY';
+  ctx.fillText(statsLine, textX, y0 + lineH * 2, maxTextW);
   ctx.fillStyle = '#6c1e58';
-  ctx.fillText(`       --:--:--            NO EVENT`, textX, y0 + lineH * 3);
+  ctx.fillText(
+    eventData ? `Proc:  ${procStr} (${eventData.year})` : '       --:--:--            NO EVENT',
+    textX,
+    y0 + lineH * 3,
+    maxTextW
+  );
   ctx.restore();
 
   // 3. DELPHI R-Phi Detector Cross-Section
@@ -251,20 +272,78 @@ export function renderDelphi(ctx, w, h, options = {}, eventData = null) {
   // Subtle bottom-right DELGRA footer tag
   ctx.save();
   ctx.font = `500 ${Math.max(7.2, Math.min(9.5, w * 0.0155))}px "IBM Plex Mono", monospace`;
-  ctx.fillStyle = '#7e7e8a';
+  ctx.fillStyle = '#9292a0';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('LEPACY / DELPHI DELGRA', w - 10, h - 8);
+  ctx.fillText(eventData ? `DELPHI ${eventData.year} DELGRA` : 'LEPACY / DELPHI DELGRA', w - 10, h - 8);
   ctx.restore();
 
-  // Future Geant4 event overlay hook (no-op while eventData is null)
+  // Geant4 / EDM4hep event overlay
   if (eventData) {
-    renderDelphiEventOverlay(ctx, geom, eventData);
+    renderDelphiEventOverlay(
+      ctx,
+      { ...geom, rScale, rHPCin, rHPCout, rMUB1, rMUB3 },
+      eventData,
+      options
+    );
   }
 
   return geom;
 }
 
-function renderDelphiEventOverlay(_ctx, _geom, _eventData) {
-  // Reserved for future Geant4 / EDM4hep tracks, HPC showers, and MUB hits.
+function renderDelphiEventOverlay(ctx, g, eventData, options = {}) {
+  const { showTracks = true, showCalo = true, showMuons = true } = options;
+  const { cx, cy, rScale, rHPCin, rHPCout, rMUB1, rMUB3 } = g;
+
+  const mapR = makePiecewiseRadialMap([
+    [0, 0],
+    [197, rHPCin],
+    [258, rHPCout],
+    [385, rMUB1],
+    [485, rMUB3],
+    [500, 500 * rScale],
+  ]);
+
+  // 1. HPC (amber/yellow electromagnetic towers) & HAB (crimson/orange hadronic towers)
+  if (showCalo) {
+    const eRef = eventData.ecmGeV > 140 ? 45.0 : 28.0;
+    const ecalPhi = aggregatePhiTowers(eventData.ecalTowers, 72);
+    for (const tw of ecalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rMUB1 - rHPCout) * 0.72, eRef);
+      drawRadialTower(ctx, cx, cy, rHPCout, hPx, tw.phi, Math.PI / 78, '#ffd43b', '#fff0a6', 0.6);
+    }
+
+    const hcalPhi = aggregatePhiTowers(eventData.hcalTowers, 48);
+    for (const tw of hcalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rMUB1 - rHPCout) * 0.85, eRef);
+      drawRadialTower(ctx, cx, cy, rHPCout + 4, hPx, tw.phi, Math.PI / 52, 'rgba(255, 78, 56, 0.75)', '#ff9e8a', 0.7);
+    }
+  }
+
+  // 2. Charged tracks (iconic DELGRA golden-yellow, cyan, and magenta helices on pure CRT black)
+  if (showTracks) {
+    const palette = ['#ffe44d', '#4ce0ff', '#ff7ae5', '#68ff8a', '#ffa440'];
+    for (const trk of eventData.tracks || []) {
+      const col = trk.isMuon ? '#38ff90' : palette[trk.id % palette.length];
+      const lw = trk.isMuon ? 1.8 : trk.pt > 5 ? 1.5 : 1.15;
+      drawTrackPolyline(ctx, trk.points, cx, cy, mapR, col, lw);
+    }
+  }
+
+  // 3. MUB muon hits (bright green/white illuminated crosses in the 3 red muon plank rings)
+  if (showMuons && eventData.muonHits?.length) {
+    ctx.save();
+    ctx.strokeStyle = '#48ff9b';
+    ctx.lineWidth = 1.6;
+    for (const [xCm, yCm] of eventData.muonHits) {
+      const [px, py] = projectXY(xCm, yCm, cx, cy, mapR);
+      ctx.beginPath();
+      ctx.moveTo(px - 3.5, py - 3.5);
+      ctx.lineTo(px + 3.5, py + 3.5);
+      ctx.moveTo(px + 3.5, py - 3.5);
+      ctx.lineTo(px - 3.5, py + 3.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }

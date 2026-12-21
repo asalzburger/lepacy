@@ -59,19 +59,54 @@
     <nav class="control-bar" aria-label="Display controls">
       <div class="control-group">
         <span class="control-prefix">DISPLAY::QUAD_RPHI</span>
-        <button type="button" class="motif-btn active" id="btn-crt" aria-pressed="true">
-          CRT: ON
-        </button>
-        <button type="button" class="motif-btn" id="btn-labels" aria-pressed="false">
-          SUBDETECTOR LABELS: OFF
-        </button>
-        <button type="button" class="motif-btn" id="btn-quad" hidden>
-          [ESC] RETURN TO 4-PANEL
+        <div class="segmented-group" role="group" aria-label="LEP period">
+          <button type="button" class="motif-btn active" id="btn-period-lep1" data-period="lep1" aria-pressed="true">
+            LEP1 91.2 GeV
+          </button>
+          <button type="button" class="motif-btn" id="btn-period-lep2" data-period="lep2" aria-pressed="false">
+            LEP2 206.7 GeV
+          </button>
+        </div>
+        <div class="event-nav" role="group" aria-label="Event navigation">
+          <button type="button" class="motif-btn" id="btn-prev" title="Previous event (Left arrow)" aria-label="Previous event">
+            &lt;
+          </button>
+          <select id="event-select" class="motif-select" aria-label="Select simulated event">
+            <option value="">LOADING EVENTS...</option>
+          </select>
+          <button type="button" class="motif-btn" id="btn-next" title="Next event (Right arrow)" aria-label="Next event">
+            &gt;
+          </button>
+        </div>
+        <button type="button" class="motif-btn" id="btn-clear" title="Show empty detector geometry">
+          EMPTY
         </button>
       </div>
+
+      <div class="control-group">
+        <button type="button" class="motif-btn active" id="btn-tracks" aria-pressed="true">
+          TRACKS
+        </button>
+        <button type="button" class="motif-btn active" id="btn-calo" aria-pressed="true">
+          CALO
+        </button>
+        <button type="button" class="motif-btn active" id="btn-muons" aria-pressed="true">
+          MUONS
+        </button>
+        <button type="button" class="motif-btn active" id="btn-crt" aria-pressed="true">
+          CRT
+        </button>
+        <button type="button" class="motif-btn" id="btn-labels" aria-pressed="false">
+          LABELS
+        </button>
+        <button type="button" class="motif-btn" id="btn-quad" hidden>
+          [ESC] 4-PANEL
+        </button>
+      </div>
+
       <div class="control-group control-notice">
         <span class="led led-green" aria-hidden="true"></span>
-        <span class="notice-text">GEOMETRY READY &mdash; AWAITING GEANT4 SIMULATED EVENT RESOURCES</span>
+        <span class="notice-text" id="console-notice">LOADING GEANT4 / EDM4HEP EVENT ARCHIVE...</span>
       </div>
     </nav>
 
