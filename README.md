@@ -123,6 +123,13 @@ geoPluginRun -input "$LEPACY_DELPHI_COMPACT" \
 # 3. Radial barrel material scan (0 -> 5.5 m along +x)
 DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
 materialScan "$LEPACY_DELPHI_COMPACT" 0 0 0 5500 0 0
+
+# 4. Run full Geant4 simulation via ddsim (writes EDM4hep output)
+# Note: on macOS with SIP, invoke via `python3 "$(which ddsim)"` so DYLD_LIBRARY_PATH is preserved.
+DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
+ddsim --compactFile "$LEPACY_DELPHI_COMPACT" \
+  --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
+  --numberOfEvents 10 --outputFile /tmp/delphi_sim.edm4hep.root
 ```
 
 ---

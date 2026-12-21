@@ -73,6 +73,7 @@ dd4hep::Ref_t create_lepacy_sqlite_detector(dd4hep::Detector& description,
   bopts.deduplicate_volumes = parseBoolAttr(x_det, "deduplicate_volumes", dedup);
   bopts.load_fields = parseBoolAttr(x_det, "load_field", true);
   bopts.create_subsystem_vis = parseBoolAttr(x_det, "color_subsystems", true);
+  bopts.promote_disjoint_mothers = parseBoolAttr(x_det, "promote_disjoint_mothers", true);
   bopts.verbose = parseBoolAttr(x_det, "verbose", true);
 
   return lepacy::buildGeometryFromSQLite(description, lopts, det_name, det_id, bopts);

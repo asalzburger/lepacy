@@ -20,6 +20,11 @@
     <constant name="world_x" value="world_side"/>
     <constant name="world_y" value="world_side"/>
     <constant name="world_z" value="world_side"/>
+    <!-- Tracking volume boundary for DDG4/ddsim ParticleHandler MC-truth linking:
+         encloses VD, ID, TPC, OD (r <= 2066 mm, inside HPC rmin = 2078 mm)
+         and FCA/FCB (|z| <= 2830 mm, inside EMF |z| = 2840 mm). -->
+    <constant name="tracker_region_rmax" value="2075*mm"/>
+    <constant name="tracker_region_zmax" value="2835*mm"/>
   </define>
 
   <detectors>

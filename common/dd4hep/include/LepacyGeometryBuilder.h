@@ -16,6 +16,11 @@ struct BuildOptions {
   bool deduplicate_volumes{true};
   bool load_fields{true};
   bool create_subsystem_vis{true};
+  /// Automatically promote a non-assembly mother volume to a `dd4hep::Assembly`
+  /// if any daughter's bounding box is completely disjoint from the mother solid
+  /// (prevents fatal Geant4 `GeomMgt0002` exceptions on legacy broken envelopes
+  /// such as DELPHI's 1-quadrant `/HAB*` container holding 24 full-ring sectors).
+  bool promote_disjoint_mothers{true};
   bool verbose{false};
 };
 
@@ -31,6 +36,7 @@ struct BuildStats {
   std::size_t unique_volumes{0};
   std::size_t reused_volumes{0};
   std::size_t empty_assemblies_skipped{0};
+  std::size_t promoted_disjoint_mothers{0};
 
   std::size_t total_placements{0};
   std::size_t identity_placements{0};

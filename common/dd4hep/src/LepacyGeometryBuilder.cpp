@@ -6,6 +6,7 @@
 #include <DD4hep/Printout.h>
 #include <DD4hep/Shapes.h>
 
+#include <TGeoBBox.h>
 #include <TGeoElement.h>
 #include <TGeoManager.h>
 #include <TGeoMaterial.h>
@@ -116,6 +117,57 @@ TGeoMaterial::EGeoMaterialState toTGeoState(const std::string& state) {
   if (state == "liquid") return TGeoMaterial::kMatStateLiquid;
   if (state == "gas") return TGeoMaterial::kMatStateGas;
   return TGeoMaterial::kMatStateUndefined;
+}
+
+/// Return true if a daughter volume's transformed bounding box is completely
+/// disjoint from the mother solid's bounding box (which triggers a fatal
+/// Geant4 `GeomMgt0002` exception during `G4SmartVoxelHeader::BuildNodes`).
+bool isDaughterBBoxDisjoint(const dd4hep::Solid& mother_solid,
+                            const dd4hep::Volume& child_vol,
+                            const RigidTransform& t,
+                            double tol_cm = 1e-3) {
+  const auto* mbox = dynamic_cast<const TGeoBBox*>(mother_solid.ptr());
+  if (!mbox) return false;
+  TGeoShape* cshape = child_vol->GetShape();
+  if (!cshape || cshape->IsAssembly()) return false;
+  const auto* cbox = dynamic_cast<const TGeoBBox*>(cshape);
+  if (!cbox) return false;
+
+  const double* mo = mbox->GetOrigin();
+  const double mmin[3] = {mo[0] - mbox->GetDX(), mo[1] - mbox->GetDY(), mo[2] - mbox->GetDZ()};
+  const double mmax[3] = {mo[0] + mbox->GetDX(), mo[1] + mbox->GetDY(), mo[2] + mbox->GetDZ()};
+
+  const double* co = cbox->GetOrigin();
+  const double cd[3] = {cbox->GetDX(), cbox->GetDY(), cbox->GetDZ()};
+  const double tx_cm = t.tx * dd4hep::mm;
+  const double ty_cm = t.ty * dd4hep::mm;
+  const double tz_cm = t.tz * dd4hep::mm;
+
+  double dmin[3] = {1e30, 1e30, 1e30};
+  double dmax[3] = {-1e30, -1e30, -1e30};
+  for (int sx : {-1, 1}) {
+    for (int sy : {-1, 1}) {
+      for (int sz : {-1, 1}) {
+        const double lx = co[0] + sx * cd[0];
+        const double ly = co[1] + sy * cd[1];
+        const double lz = co[2] + sz * cd[2];
+        const double mx = t.r[0] * lx + t.r[1] * ly + t.r[2] * lz + tx_cm;
+        const double my = t.r[3] * lx + t.r[4] * ly + t.r[5] * lz + ty_cm;
+        const double mz = t.r[6] * lx + t.r[7] * ly + t.r[8] * lz + tz_cm;
+        const double m[3] = {mx, my, mz};
+        for (int k = 0; k < 3; ++k) {
+          if (m[k] < dmin[k]) dmin[k] = m[k];
+          if (m[k] > dmax[k]) dmax[k] = m[k];
+        }
+      }
+    }
+  }
+  for (int k = 0; k < 3; ++k) {
+    if (dmax[k] < mmin[k] - tol_cm || dmin[k] > mmax[k] + tol_cm) {
+      return true;
+    }
+  }
+  return false;
 }
 
 class BuilderContext {
@@ -345,15 +397,37 @@ class BuilderContext {
       return vol_by_db_id_.emplace(lvol_id, empty_v).first->second;
     }
 
+    // Legacy envelope guard: if a non-assembly mother has any daughter whose
+    // bounding box lies completely outside the mother solid, Geant4's
+    // G4SmartVoxelHeader will abort with GeomMgt0002. Promote such broken
+    // containers to an Assembly so all daughters remain placed accurately.
+    bool effective_assembly = dsol.is_assembly;
+    if (!effective_assembly && opts_.promote_disjoint_mothers && !children.empty()) {
+      std::size_t n_disjoint = 0;
+      for (const auto& ch : children) {
+        if (isDaughterBBoxDisjoint(dsol.solid, ch.child_vol, ch.placement->transform)) {
+          ++n_disjoint;
+        }
+      }
+      if (n_disjoint > 0) {
+        effective_assembly = true;
+        ++stats_.promoted_disjoint_mothers;
+        dd4hep::printout(dd4hep::WARNING, "LepacyDD4hep",
+                         "Promoting mother volume '%s' (%s) to Assembly: %zu/%zu daughter(s) lie completely outside "
+                         "its legacy solid bounding box",
+                         rec.name.c_str(), rec.source_path.c_str(), n_disjoint, children.size());
+      }
+    }
+
     const std::string family = subsystemFamily(rec.subsystem);
 
     // Compute canonical bottom-up structural signature for Volume deduplication
     std::string vsig;
     if (opts_.deduplicate_volumes) {
       std::ostringstream os;
-      os << (dsol.is_assembly ? 'A' : 'V') << '|' << dsol.canonical_id << '|'
-         << (rec.material_id.has_value() ? *rec.material_id : -1) << '|' << (rec.is_sensitive ? 1 : 0) << '|'
-         << rec.sensitive_type;
+      os << (effective_assembly ? 'A' : 'V') << '|' << (effective_assembly ? 0 : dsol.canonical_id) << '|'
+         << (effective_assembly ? -1 : (rec.material_id.has_value() ? *rec.material_id : -1)) << '|'
+         << (rec.is_sensitive ? 1 : 0) << '|' << rec.sensitive_type;
       if (opts_.create_subsystem_vis) {
         os << '|' << family;
       }
@@ -381,7 +455,7 @@ class BuilderContext {
     // Create the unique DD4hep Volume (or Assembly) once
     std::string vname = allocUniqueName(sanitizeName(rec.name), used_vol_names_);
     dd4hep::Volume vol;
-    if (dsol.is_assembly) {
+    if (effective_assembly) {
       vol = dd4hep::Assembly(vname);
     } else {
       dd4hep::Material mat =
@@ -389,7 +463,7 @@ class BuilderContext {
       vol = dd4hep::Volume(vname, dsol.solid, mat);
     }
 
-    if (opts_.create_subsystem_vis && !dsol.is_assembly) {
+    if (opts_.create_subsystem_vis && !effective_assembly) {
       vol.setVisAttributes(getOrCreateSubsystemVis(family, rec.subsystem));
     }
 
