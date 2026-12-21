@@ -14,6 +14,15 @@
  * Geant4 / EDM4hep event overlays via renderEvent().
  */
 
+import {
+  aggregatePhiTowers,
+  drawRadialTower,
+  drawTrackPolyline,
+  makePiecewiseRadialMap,
+  projectXY,
+  scaleTowerHeight,
+} from './common.js';
+
 export const L3_META = {
   id: 'l3',
   name: 'L3',
@@ -297,28 +306,125 @@ export function renderL3(ctx, w, h, options = {}, eventData = null) {
   // 7. Subtle Technical Plotter Status (Bottom-Left with clean paper knockout)
   const footFont = Math.max(7.2, Math.min(9.5, w * 0.015));
   ctx.font = `500 ${footFont}px "IBM Plex Mono", monospace`;
-  const footText = 'LEPACY / L3 R-PHI · NO EVENT LOADED';
-  const footW = ctx.measureText(footText).width + 6;
+  const s = eventData?.summary;
+  const footText = eventData
+    ? `L3 ${eventData.year} · Run ${eventData.run} Evt ${eventData.event} · ${eventData.process} · BGO=${s.ecalSumEGeV.toFixed(1)} HCAL=${s.hcalSumEGeV.toFixed(1)} GeV`
+    : 'LEPACY / L3 R-PHI · NO EVENT LOADED';
+  const footW = Math.min(w - pad * 2 - 70, ctx.measureText(footText).width + 6);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.fillRect(pad + 4, h - pad - footFont - 7, footW, footFont + 4);
-  ctx.fillStyle = '#4a4a4a';
+  ctx.fillStyle = eventData ? '#15397a' : '#4a4a4a';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText(footText, pad + 7, h - pad - 5);
+  ctx.fillText(footText, pad + 7, h - pad - 5, footW - 4);
   ctx.restore();
 
   // 8. Bottom-Right Vermilion-Red Coordinate Triad (x, y, z)
   const triadLen = Math.max(18, Math.min(30, w * 0.05));
   drawRedTriad(ctx, w - pad - triadLen - 16, h - pad - 16, triadLen);
 
-  // Future Geant4 event overlay hook (no-op while eventData is null)
+  // Geant4 / EDM4hep event overlay
   if (eventData) {
-    renderL3EventOverlay(ctx, geom, eventData);
+    renderL3EventOverlay(
+      ctx,
+      {
+        ...geom,
+        rBP,
+        rTECin,
+        rTECout,
+        rBGOin,
+        rBGOout,
+        rHCALin,
+        rSupportIn,
+        rSupportOut,
+        rWedgeOut,
+        rMuonOut,
+      },
+      eventData,
+      options
+    );
   }
 
   return geom;
 }
 
-function renderL3EventOverlay(_ctx, _geom, _eventData) {
-  // Reserved for future Geant4 / EDM4hep TEC tracks, BGO crystal clusters, and muon chamber hits.
+function renderL3EventOverlay(ctx, g, eventData, options = {}) {
+  const { showTracks = true, showCalo = true, showMuons = true } = options;
+  const {
+    pad,
+    cx,
+    cy,
+    rBP,
+    rTECin,
+    rTECout,
+    rBGOin,
+    rBGOout,
+    rHCALin,
+    rSupportIn,
+    rSupportOut,
+    rWedgeOut,
+    rMuonOut,
+  } = g;
+
+  const mapR = makePiecewiseRadialMap([
+    [0, 0],
+    [5.5, rBP],
+    [8.5, rTECin],
+    [49.5, rTECout],
+    [52.0, rBGOin],
+    [82.0, rBGOout],
+    [88.0, rHCALin],
+    [185.0, rSupportIn],
+    [225.0, rSupportOut],
+    [450.0, rWedgeOut],
+    [550.0, rMuonOut],
+  ]);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad, pad, ctx.canvas.clientWidth - pad * 2, ctx.canvas.clientHeight - pad * 2);
+  ctx.clip();
+
+  // 1. BGO crystal electromagnetic clusters (crisp green ink bars) & Uranium HCAL towers (vermilion/amber bars)
+  if (showCalo) {
+    const eRef = eventData.ecmGeV > 140 ? 45.0 : 28.0;
+    const ecalPhi = aggregatePhiTowers(eventData.ecalTowers, 72);
+    for (const tw of ecalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rSupportIn - rBGOin) * 0.72, eRef);
+      drawRadialTower(ctx, cx, cy, rBGOin, hPx, tw.phi, Math.PI / 76, 'rgba(18, 152, 74, 0.85)', '#095c2b', 0.7);
+    }
+
+    const hcalPhi = aggregatePhiTowers(eventData.hcalTowers, 48);
+    for (const tw of hcalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rWedgeOut - rSupportOut) * 0.52, eRef);
+      drawRadialTower(ctx, cx, cy, rSupportOut, hPx, tw.phi, Math.PI / 52, 'rgba(214, 62, 34, 0.78)', '#7d1808', 0.7);
+    }
+  }
+
+  // 2. TEC charged tracks (technical blueprint cobalt blue, magenta, and red ink helices)
+  if (showTracks) {
+    for (const trk of eventData.tracks || []) {
+      const col = trk.isMuon ? '#cc1414' : trk.pt > 6 ? '#0d47c8' : '#1b78d0';
+      const lw = trk.isMuon ? 1.85 : trk.pt > 5 ? 1.45 : 1.05;
+      drawTrackPolyline(ctx, trk.points, cx, cy, mapR, col, lw);
+    }
+  }
+
+  // 3. Barrel Muon Spectrometer (MI/MM/MO) hits in the 16-wedge octant zone (crisp crimson dots)
+  if (showMuons && eventData.muonHits?.length) {
+    ctx.save();
+    ctx.fillStyle = '#d41c1c';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.7;
+    for (const [xCm, yCm] of eventData.muonHits) {
+      const [px, py] = projectXY(xCm, yCm, cx, cy, mapR);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
 }

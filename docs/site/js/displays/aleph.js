@@ -13,6 +13,15 @@
  * Geant4 / EDM4hep event overlays via renderEvent().
  */
 
+import {
+  aggregatePhiTowers,
+  drawRadialTower,
+  drawTrackPolyline,
+  makePiecewiseRadialMap,
+  projectXY,
+  scaleTowerHeight,
+} from './common.js';
+
 export const ALEPH_META = {
   id: 'aleph',
   name: 'ALEPH',
@@ -79,11 +88,15 @@ export function renderAleph(ctx, w, h, options = {}, eventData = null) {
   ctx.fillText('DALI_F1', Math.max(68, w * 0.14), headerH - Math.max(9, headerH * 0.32));
 
   ctx.textAlign = 'center';
-  ctx.fillText('STANDBY  --:--', w * 0.66, headerH - 3);
+  const centerLabel = eventData
+    ? `${eventData.process}  √s=${eventData.ecmGeV} GeV`
+    : 'STANDBY  --:--';
+  ctx.fillText(centerLabel, w * 0.56, headerH - 3);
 
   const runStr = eventData ? String(eventData.run ?? '------') : '------';
+  const evtStr = eventData ? ` Evt=${eventData.event}` : '';
   ctx.textAlign = 'right';
-  ctx.fillText(`Run=${runStr}`, w - 12, headerH - Math.max(10, headerH * 0.36));
+  ctx.fillText(`Run=${runStr}${evtStr}`, w - 12, headerH - Math.max(10, headerH * 0.36));
   ctx.restore();
 
   // 3. ALEPH R-Phi Cross-Section (Flat-Shaded 1989 DALI Geometry)
@@ -262,22 +275,104 @@ export function renderAleph(ctx, w, h, options = {}, eventData = null) {
   ctx.save();
   const footFont = Math.max(7.2, Math.min(9.5, w * 0.0155));
   ctx.font = `500 ${footFont}px "IBM Plex Mono", monospace`;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('NO EVENT LOADED', 10, h - 7);
+  const s = eventData?.summary;
+  const footLeft = s
+    ? `TRK=${s.nTracks}  ECAL=${s.ecalSumEGeV.toFixed(1)} GeV (${s.nEcalClusters}cl)  HCAL=${s.hcalSumEGeV.toFixed(1)} GeV`
+    : 'NO EVENT LOADED';
+  ctx.fillText(footLeft, 10, h - 7);
   ctx.textAlign = 'right';
-  ctx.fillText('LEPACY / ALEPH DALI', w - 10, h - 7);
+  ctx.fillText(eventData ? `ALEPH ${eventData.year} DALI` : 'LEPACY / ALEPH DALI', w - 10, h - 7);
   ctx.restore();
 
-  // Future Geant4 event overlay hook (no-op while eventData is null)
+  // Geant4 / EDM4hep event overlay
   if (eventData) {
-    renderAlephEventOverlay(ctx, geom, eventData);
+    renderAlephEventOverlay(
+      ctx,
+      {
+        ...geom,
+        rVDET2,
+        rITCout,
+        tpcOuterR,
+        rECALin,
+        rECALout,
+        rHCALin,
+        rHCALout,
+      },
+      eventData,
+      options
+    );
   }
 
   return geom;
 }
 
-function renderAlephEventOverlay(_ctx, _geom, _eventData) {
-  // Reserved for future Geant4 / EDM4hep TPC helices and ECAL/HCAL tower histograms.
+function renderAlephEventOverlay(ctx, g, eventData, options = {}) {
+  const { showTracks = true, showCalo = true, showMuons = true } = options;
+  const { headerH, cx, cy, rVDET2, rITCout, tpcOuterR, rECALin, rECALout, rHCALin, rHCALout } = g;
+
+  const mapR = makePiecewiseRadialMap([
+    [0, 0],
+    [13, rVDET2],
+    [29, rITCout],
+    [180, tpcOuterR],
+    [185, rECALin],
+    [226, rECALout],
+    [292, rHCALin],
+    [470, rHCALout],
+  ]);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, headerH + 2, ctx.canvas.clientWidth, ctx.canvas.clientHeight - headerH - 2);
+  ctx.clip();
+
+  // 1. ECAL (yellow/gold bars in teal dodecagon) & HCAL (bright white/amber bars in red yoke)
+  if (showCalo) {
+    const eRef = eventData.ecmGeV > 140 ? 45.0 : 28.0;
+    const ecalPhi = aggregatePhiTowers(eventData.ecalTowers, 72);
+    for (const tw of ecalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rECALout - rECALin) * 1.15, eRef);
+      drawRadialTower(ctx, cx, cy, rECALin, hPx, tw.phi, Math.PI / 76, '#ffe44d', '#fff8c4', 0.6);
+    }
+
+    const hcalPhi = aggregatePhiTowers(eventData.hcalTowers, 48);
+    for (const tw of hcalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rHCALout - rHCALin) * 0.92, eRef * 0.9);
+      drawRadialTower(ctx, cx, cy, rHCALin, hPx, tw.phi, Math.PI / 52, '#ffae2b', '#ffffff', 0.7);
+    }
+  }
+
+  // 2. Charged-particle TPC helices (iconic DALI bright yellow, cyan, lime, orange tracks)
+  if (showTracks) {
+    const palette = ['#ffe63b', '#4ff0ff', '#6dff6d', '#ff9b38', '#ff6ef7'];
+    for (const trk of eventData.tracks || []) {
+      const col = trk.isMuon ? '#55ffff' : palette[trk.id % palette.length];
+      const lw = trk.isMuon ? 1.8 : trk.pt > 5 ? 1.55 : 1.15;
+      drawTrackPolyline(ctx, trk.points, cx, cy, mapR, col, lw);
+    }
+  }
+
+  // 3. Muon chamber hits (bright cyan diamonds near outer HCAL/MUON envelope)
+  if (showMuons && eventData.muonHits?.length) {
+    ctx.save();
+    ctx.fillStyle = '#4ff8ff';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.9;
+    for (const [xCm, yCm] of eventData.muonHits) {
+      const [px, py] = projectXY(xCm, yCm, cx, cy, mapR);
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.2);
+      ctx.lineTo(px + 3.2, py);
+      ctx.lineTo(px, py + 3.2);
+      ctx.lineTo(px - 3.2, py);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }

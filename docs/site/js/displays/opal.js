@@ -12,6 +12,15 @@
  * Geant4 / EDM4hep event overlays via renderEvent().
  */
 
+import {
+  aggregatePhiTowers,
+  drawRadialTower,
+  drawTrackPolyline,
+  makePiecewiseRadialMap,
+  projectXY,
+  scaleTowerHeight,
+} from './common.js';
+
 export const OPAL_META = {
   id: 'opal',
   name: 'OPAL',
@@ -155,11 +164,23 @@ export function renderOpal(ctx, w, h, options = {}, eventData = null) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
 
+  const s = eventData?.summary;
   const runStr = eventData ? String(eventData.run ?? '----') : '----';
   const evtStr = eventData ? String(eventData.event ?? '----') : '----';
-  const nTrk = eventData?.tracks?.length ?? 0;
-  const nEcl = eventData?.ecalClusters?.length ?? 0;
-  const nHcl = eventData?.hcalClusters?.length ?? 0;
+  const nTrk = s?.nTracks ?? 0;
+  const sumPt = s ? s.sumPtGeV.toFixed(1) : '0.0';
+  const nEcl = s?.nEcalClusters ?? 0;
+  const sumEc = s ? s.ecalSumEGeV.toFixed(1) : '0.0';
+  const nHcl = s?.nHcalClusters ?? 0;
+  const eBeam = eventData ? eventData.eBeamGeV.toFixed(3) : '45.600';
+  const eVis = s ? s.eVisGeV.toFixed(1) : '0.0';
+  const eMiss = s ? s.eMissGeV.toFixed(1) : '0.0';
+  const vtx = eventData?.vertexCm ?? [0, 0, 0];
+  const nMu = s?.nMuons ?? 0;
+  const thrust = s ? s.thrust.toFixed(3) : '-----';
+  const statusLine = eventData
+    ? `Bz=0.435  Thrust=${thrust}  ${eventData.process} (${eventData.year})  [DD4hep/G4]`
+    : 'Bz=0.435  Thrust= -----  Aplan= -----  Oblat= -----  Status: NO EVENT (AWAITING GEANT4)';
 
   const tx = pad + 6;
   const ty = pad + 4;
@@ -167,24 +188,19 @@ export function renderOpal(ctx, w, h, options = {}, eventData = null) {
   const maxHeaderW = Math.max(120, emblemX - emblemR - tx - 8);
 
   ctx.fillText(
-    `Run:event ${runStr}:${evtStr}  Date ------ Time ------  Ctk(N=${String(nTrk).padStart(2, ' ')} Sump= 0.0) Ecl(N=${String(nEcl).padStart(2, ' ')} SumE= 0.0)`,
+    `Run:event ${runStr}:${evtStr}  Ctk(N=${String(nTrk).padStart(2, ' ')} Sump=${sumPt.padStart(5, ' ')}) Ecl(N=${String(nEcl).padStart(2, ' ')} SumE=${sumEc.padStart(5, ' ')})`,
     tx,
     ty,
     maxHeaderW
   );
   ctx.fillText(
-    `Ebeam 45.600 Evis.  0.0 Emiss.  0.0 Vtx ( 0.00, 0.00, 0.00) Muon(N= 0) Hcl(N=${String(nHcl).padStart(2, ' ')})`,
+    `Ebeam ${eBeam} Evis.${eVis.padStart(5, ' ')} Emiss.${eMiss.padStart(5, ' ')} Vtx(${vtx[0].toFixed(2)},${vtx[1].toFixed(2)},${vtx[2].toFixed(2)}) Mu(N=${nMu}) Hcl(N=${String(nHcl).padStart(2, ' ')})`,
     tx,
     ty + lh,
     maxHeaderW
   );
-  ctx.fillStyle = '#c8d6eb';
-  ctx.fillText(
-    `Bz=0.435  Thrust= -----  Aplan= -----  Oblat= -----  Status: NO EVENT (AWAITING GEANT4)`,
-    tx,
-    ty + lh * 2,
-    maxHeaderW
-  );
+  ctx.fillStyle = eventData ? '#7be6ff' : '#c8d6eb';
+  ctx.fillText(statusLine, tx, ty + lh * 2, maxHeaderW);
   ctx.restore();
 
   // 4. Draw Circular OPAL Emblem + Vertical Subsystem Status Column
@@ -200,13 +216,16 @@ export function renderOpal(ctx, w, h, options = {}, eventData = null) {
   let sy = emblemY + emblemR + 6;
   ctx.fillText('Status', sx, sy);
   sy += statusFont * 1.25;
-  ctx.fillText('Det Tr', sx, sy);
+  ctx.fillText('Det Ht', sx, sy);
   sy += statusFont * 1.5;
 
-  const subFlags = ['SI  0', 'CV  0', 'CJ  0', 'CZ  0', 'TB  0', 'PB  0', 'EB  0', 'HB  0', 'MB  0', 'FD  0'];
-  ctx.fillStyle = '#8d9cb5';
-  for (const row of subFlags) {
-    ctx.fillText(row, sx, sy);
+  const subCodes = ['SI', 'CV', 'CJ', 'CZ', 'TB', 'PB', 'EB', 'HB', 'MB', 'FD'];
+  const hitMap = s?.subdetectorHits || {};
+  for (const code of subCodes) {
+    const cnt = hitMap[code] ?? 0;
+    ctx.fillStyle = cnt > 0 ? '#52ff9a' : '#8d9cb5';
+    const label = cnt > 999 ? '999+' : String(cnt).padStart(3, ' ');
+    ctx.fillText(`${code} ${label}`, sx, sy);
     sy += statusFont * 1.2;
   }
   ctx.restore();
@@ -412,14 +431,77 @@ export function renderOpal(ctx, w, h, options = {}, eventData = null) {
   ctx.fillText('LEPACY / OPAL GROPE', w - pad - 6, h - pad - 5);
   ctx.restore();
 
-  // Future Geant4 event overlay hook (no-op while eventData is null)
+  // Geant4 / EDM4hep event overlay
   if (eventData) {
-    renderOpalEventOverlay(ctx, geom, eventData);
+    renderOpalEventOverlay(
+      ctx,
+      { ...geom, rScale, rCJout, rEBin, rEBout, rHBin, rHBout, rMB },
+      eventData,
+      options
+    );
   }
 
   return geom;
 }
 
-function renderOpalEventOverlay(_ctx, _geom, _eventData) {
-  // Reserved for future Geant4 / EDM4hep tracks, ECAL lead-glass towers, and HCAL/MB hits.
+function renderOpalEventOverlay(ctx, g, eventData, options = {}) {
+  const { showTracks = true, showCalo = true, showMuons = true } = options;
+  const { pad, headerH, cx, cy, rScale, rCJout, rEBin, rEBout, rHBin, rHBout, rMB } = g;
+
+  const mapR = makePiecewiseRadialMap([
+    [0, 0],
+    [185, rCJout],
+    [246, rEBin],
+    [296, rEBout],
+    [315, rHBin],
+    [425, rHBout],
+    [485, rMB],
+    [500, 500 * rScale],
+  ]);
+
+  // Clip cleanly inside the GROPE frame below the 3-line header rule
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad + 1, pad + headerH + 2, ctx.canvas.clientWidth - pad * 2 - 2, ctx.canvas.clientHeight - pad * 2 - headerH - 3);
+  ctx.clip();
+
+  // 1. Lead-glass EB electromagnetic towers (iconic GROPE magenta/yellow blocks) & HB iron towers (red)
+  if (showCalo) {
+    const eRef = eventData.ecmGeV > 140 ? 45.0 : 28.0;
+    const ecalPhi = aggregatePhiTowers(eventData.ecalTowers, 72);
+    for (const tw of ecalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rHBin - rEBin) * 1.12, eRef);
+      drawRadialTower(ctx, cx, cy, rEBin, hPx, tw.phi, Math.PI / 76, '#f04ce0', '#ffd0fb', 0.65);
+    }
+
+    const hcalPhi = aggregatePhiTowers(eventData.hcalTowers, 48);
+    for (const tw of hcalPhi) {
+      const hPx = scaleTowerHeight(tw.energyGeV, (rHBout - rHBin) * 0.9, eRef);
+      drawRadialTower(ctx, cx, cy, rHBin, hPx, tw.phi, Math.PI / 52, 'rgba(255, 86, 54, 0.8)', '#ffbfb0', 0.7);
+    }
+  }
+
+  // 2. Charged-particle CJ helices (crisp GROPE yellow & cyan vector lines; dashed extension for muons)
+  if (showTracks) {
+    for (const trk of eventData.tracks || []) {
+      const col = trk.isMuon ? '#48ff90' : trk.pt > 6 ? '#ffe640' : '#4cd8ff';
+      const lw = trk.isMuon ? 1.75 : trk.pt > 5 ? 1.45 : 1.1;
+      drawTrackPolyline(ctx, trk.points, cx, cy, mapR, col, lw);
+    }
+  }
+
+  // 3. MB Barrel Muon Chamber hits (crisp green vector squares)
+  if (showMuons && eventData.muonHits?.length) {
+    ctx.save();
+    ctx.strokeStyle = '#50ff98';
+    ctx.fillStyle = 'rgba(80, 255, 152, 0.35)';
+    ctx.lineWidth = 1.2;
+    for (const [xCm, yCm] of eventData.muonHits) {
+      const [px, py] = projectXY(xCm, yCm, cx, cy, mapR);
+      ctx.fillRect(px - 2.8, py - 2.8, 5.6, 5.6);
+      ctx.strokeRect(px - 2.8, py - 2.8, 5.6, 5.6);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
 }
