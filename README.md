@@ -4,7 +4,7 @@
 
 ```text
   delphi/tools/cargo2db  ──┐
-  aleph/tools/adbs2db    ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
+  aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
   opal/tools/geant32db   ──┤
   l3/tools/geant32db     ──┘
 ```
@@ -13,7 +13,7 @@
 
 - `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), zero-dependency Python API/validator (`lepacy_db`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`)
 - `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`, `delphi/tests/`)
-- `aleph/` — ALEPH detector revival (planned)
+- `aleph/` — ALEPH detector revival (`aleph/tools/galeph2db`, `aleph/compact/ALEPH.xml`, `aleph/tests/`)
 - `opal/` — OPAL detector revival (planned)
 - `l3/` — L3 detector revival (planned)
 
@@ -56,7 +56,7 @@ cmake --install build
 
 ### 3. Activate the LEPacy DD4hep runtime
 
-Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
+Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
 
 ```bash
 # From the build tree:
@@ -130,6 +130,36 @@ DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
 ddsim --compactFile "$LEPACY_DELPHI_COMPACT" \
   --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
   --numberOfEvents 10 --outputFile /tmp/delphi_sim.edm4hep.root
+```
+
+### 6. Convert and simulate ALEPH (LEP1 `199400` / LEP2 `200000`)
+
+```bash
+# 1. Convert full ALEPH ADBSCONS geometry (requires /cvmfs/aleph.cern.ch)
+python3 -m galeph2db convert \
+  /cvmfs/aleph.cern.ch/i386_redhat42/dbase/adbs314.daf \
+  -o /tmp/aleph_2000.sqlite \
+  --period 200000 \
+  --validate
+
+# 2. Verify DD4hep geometry & 1.5 T solenoid
+lepacy_dd4hep_check \
+  --db /tmp/aleph_2000.sqlite \
+  --experiment aleph \
+  --tag aleph_200000 \
+  --expect-bz 1.5
+
+# 3. Validate compact XML via geoPluginRun
+ALEPH_SQLITE_DB=/tmp/aleph_2000.sqlite \
+geoPluginRun -input "$LEPACY_ALEPH_COMPACT" \
+  -plugin DD4hep_DetectorCheck -geometry -structure
+
+# 4. Run full Geant4 simulation via ddsim (8 per-subdetector EDM4hep hit collections)
+# Note: on macOS with SIP, invoke via `python3 "$(which ddsim)"` so DYLD_LIBRARY_PATH is preserved.
+ALEPH_SQLITE_DB=/tmp/aleph_2000.sqlite \
+ddsim --compactFile "$LEPACY_ALEPH_COMPACT" \
+  --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
+  --numberOfEvents 20 --outputFile /tmp/aleph_sim.edm4hep.root
 ```
 
 ---

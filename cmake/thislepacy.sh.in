@@ -41,13 +41,13 @@ if [ "@LEPACY_SETUP_IS_BUILD_TREE@" = "1" ]; then
   export LEPACY_COMPACT_DIR="${LEPACY_SOURCE_DIR}"
   _lepacy_libdir="${LEPACY_ROOT}/@LEPACY_SETUP_LIBDIR@"
   _lepacy_bindir="${LEPACY_ROOT}/@LEPACY_SETUP_BINDIR@"
-  _lepacy_pydirs="${LEPACY_SOURCE_DIR}/common/python ${LEPACY_SOURCE_DIR}/delphi/tools"
+  _lepacy_pydirs="${LEPACY_SOURCE_DIR}/common/python ${LEPACY_SOURCE_DIR}/delphi/tools ${LEPACY_SOURCE_DIR}/aleph/tools"
 else
   export LEPACY_ROOT="$(cd "${_lepacy_script_dir}/.." >/dev/null 2>&1 && pwd)"
   export LEPACY_COMPACT_DIR="${LEPACY_ROOT}/@LEPACY_SETUP_DATADIR@/LEPacy"
   _lepacy_libdir="${LEPACY_ROOT}/@LEPACY_SETUP_LIBDIR@"
   _lepacy_bindir="${LEPACY_ROOT}/@LEPACY_SETUP_BINDIR@"
-  _lepacy_pydirs="${LEPACY_COMPACT_DIR}/python ${LEPACY_COMPACT_DIR}/delphi/tools"
+  _lepacy_pydirs="${LEPACY_COMPACT_DIR}/python ${LEPACY_COMPACT_DIR}/delphi/tools ${LEPACY_COMPACT_DIR}/aleph/tools"
 fi
 
 # Ensure DD4hep's own runtime environment (DD4hepINSTALL, libdir, headers) is preserved
@@ -113,6 +113,9 @@ done
 # Detector-specific compact XML convenience paths
 if [ -f "${LEPACY_COMPACT_DIR}/delphi/compact/DELPHI.xml" ]; then
   export LEPACY_DELPHI_COMPACT="${LEPACY_COMPACT_DIR}/delphi/compact/DELPHI.xml"
+fi
+if [ -f "${LEPACY_COMPACT_DIR}/aleph/compact/ALEPH.xml" ]; then
+  export LEPACY_ALEPH_COMPACT="${LEPACY_COMPACT_DIR}/aleph/compact/ALEPH.xml"
 fi
 
 unset _lepacy_script_path _lepacy_script_dir _lepacy_libdir _lepacy_bindir _lepacy_pydirs
