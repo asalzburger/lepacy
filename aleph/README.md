@@ -5,10 +5,10 @@ Reviving the **ALEPH** (*Apparatus for LEP pHysics*) experiment at LEP in **DD4h
 ## Contents
 
 - [`PLAN.md`](PLAN.md) — Phased architecture, measured `adbs314.daf` & `gal309/geom/` inventory, GEANT3 shape/sensitivity mapping, and validation roadmap.
-- [`tools/galeph2db/`](tools/galeph2db/) — Pure-Python ADBSCONS (`adbs314.daf`) BOS DAF reader + virtual GEANT3 builder + `AGGEAN` engine (`BP`, `VD`, `IT`, `SI`) → canonical LEPacy SQLite converter.
+- [`tools/galeph2db/`](tools/galeph2db/) — Pure-Python ADBSCONS (`adbs314.daf`) BOS DAF reader + virtual GEANT3 builder + `AGGEAN` (`BP`, `VD`, `IT`, `SI`) + parametric `TPC`, `ECAL`, `COIL`, and `QUAD` builders → canonical LEPacy SQLite converter.
 - [`tests/`](tests/) — Self-contained unit tests for `galeph2db` (no CVMFS required).
 - [`tasks/`](tasks/) — Per-PR provenance artifacts (prompt & conversation, model used, tokens used, locally run software).
-- *(Upcoming)* Parametric builders for `TPC`, `ECAL`, `COIL`, `QUAD`, `HCAL`, `MUON`, `LCAL` + `compact/ALEPH.xml` with per-subdetector EDM4hep readouts.
+- *(Upcoming)* Parametric builders for `HCAL`, `MUON`, `LCAL` + `compact/ALEPH.xml` with per-subdetector EDM4hep readouts.
 
 ## Converting ALEPH ADBSCONS to LEPacy SQLite
 
@@ -19,7 +19,7 @@ PYTHONPATH=common/python:aleph/tools python3 -m galeph2db list-epochs \
   /cvmfs/aleph.cern.ch/i386_redhat42/dbase/adbs314.daf
 ```
 
-Convert **LEP2 final (`200000`, VDET-II + BP + ITC + SCAL)** or **LEP1 Z-pole (`199400`, VDET-I + BP + ITC + SCAL)**:
+Convert **LEP2 final (`200000`, `BP`+`VD`+`IT`+`TP`+`EC`+`CO`+`QU`+`SI`)** or **LEP1 Z-pole (`199400`)**:
 
 ```bash
 PYTHONPATH=common/python:aleph/tools python3 -m galeph2db convert \

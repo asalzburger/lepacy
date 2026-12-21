@@ -100,15 +100,56 @@ def _build_synthetic_aleph_store() -> BosBankStore:
     bpg_row[9] = float_to_int(240.0)
     s.add_table("BPG1", 3, 10, [bpg_row])
 
-    # COG1(1): coil inner radius 248 cm, thickness 44 cm, z 341 cm; row 2 solenoid R=264.7 cm
-    cog_r1 = [0] * 12
-    cog_r1[7] = float_to_int(248.0)
-    cog_r1[8] = float_to_int(44.0)
-    cog_r1[9] = float_to_int(0.0)
-    cog_r1[10] = float_to_int(341.0)
-    cog_r2 = [0] * 12
-    cog_r2[7] = float_to_int(264.7)
-    s.add_table("COG1", 1, 12, [cog_r1, cog_r2])
+    # COG1(1): 11 rows for full agcoil.F build
+    cog_rows = []
+    cog_specs = [
+        (248.0, 44.0, 0.0, 350.0),    # 1: overall coil
+        (264.7, 0.0, 0.0, 300.0),     # 2: solenoid radius / central body z
+        (248.0, 44.0, 341.0, 9.0),    # 3: endplate (9 cm INOX)
+        (0.0, 6.0, 331.0, 6.0),       # 4: reinforcement ring dr=6, zwi=6
+        (0.0, 6.0, 45.8, 6.0),        # 5: middle ring 1
+        (0.0, 6.0, 92.1, 6.0),        # 6: middle ring 2
+        (0.0, 6.0, 138.4, 6.0),       # 7: middle ring 3
+        (0.0, 6.0, 184.7, 6.0),       # 8: middle ring 4
+        (0.0, 6.0, 231.0, 6.0),       # 9: middle ring 5
+        (0.0, 6.0, 277.3, 6.0),       # 10: middle ring 6
+        (0.0, 2.0, 0.0, 4.0),         # 11: hollow cutout in middle ring
+    ]
+    for idx, (rin, dr, zmn, zwi) in enumerate(cog_specs, start=1):
+        row = [0] * 12
+        row[0] = idx
+        row[7] = float_to_int(rin)
+        row[8] = float_to_int(dr)
+        row[9] = float_to_int(zmn)
+        row[10] = float_to_int(zwi)
+        cog_rows.append(row)
+    s.add_table("COG1", 1, 12, cog_rows)
+
+    # TCGD(1): TPC overall dimensions (cols 21..23: Rmin=31, Rmax=180, Zmax=240; cols 24..26: dr/dz=2,3,20)
+    tcgd_row = [0] * 33
+    tcgd_row[20] = float_to_int(31.0)
+    tcgd_row[21] = float_to_int(180.0)
+    tcgd_row[22] = float_to_int(240.0)
+    tcgd_row[23] = float_to_int(2.0)
+    tcgd_row[24] = float_to_int(3.0)
+    tcgd_row[25] = float_to_int(20.0)
+    s.add_table("TCGD", 1, 33, [tcgd_row])
+
+    # QUG1(1): 4 rows for forward/backward quadrupole + pumping station
+    qug_rows = []
+    for r_in, r_out, z_min, y_off in (
+        (6.0, 27.5, 350.0, 1.5),
+        (6.0, 28.0, 315.0, 0.0),
+        (6.0, 27.5, 350.0, 1.5),
+        (6.0, 28.0, 315.0, 0.0),
+    ):
+        row = [0] * 13
+        row[7] = float_to_int(r_in)
+        row[8] = float_to_int(r_out)
+        row[9] = float_to_int(z_min)
+        row[11] = float_to_int(y_off)
+        qug_rows.append(row)
+    s.add_table("QUG1", 1, 13, qug_rows)
 
     # BP AGGEAN tables (setup 4): vacuum tube BVAC inside beryllium pipe BTUB placed in ALEF
     s.add_table(
@@ -337,6 +378,64 @@ class TestBosDafAndGeant3Lowering(unittest.TestCase):
         self.assertAlmostEqual(dens, 0.5 * (2.70 + 8.96), places=4)
         self.assertAlmostEqual(ww[0] + ww[1], 1.0, places=6)
 
+    def test_gsposp_dedup_gsdvn2_and_ecal_plane_solver(self) -> None:
+        from galeph2db.ecal import EcalVolumeSolver, _vect4
+
+        # Verify VECT4 intersects x=2, y=3, z=4 planes exactly at (2, 3, 4)
+        r = _vect4((1.0, 0.0, 0.0, -2.0), (0.0, 1.0, 0.0, -3.0), (0.0, 0.0, 1.0, -4.0))
+        self.assertAlmostEqual(r[0] / r[3], 2.0, places=6)
+        self.assertAlmostEqual(r[1] / r[3], 3.0, places=6)
+        self.assertAlmostEqual(r[2] / r[3], 4.0, places=6)
+
+        # Verify GSDVN2 phi division creates 12 copies of a single shared TUBS sector
+        g3 = Geant3Builder()
+        g3.gmate()
+        g3.gstmed(1, "AIR", 15)
+        g3.gsvolu("EBAL", "TUBE", 1, [185.0, 248.0, 238.0], subsystem="EC")
+        g3.gsdvn2("EBAR", "EBAL", 12, 2, c0_deg=-1.874, numed=1, subsystem="EC")
+        self.assertIn("EBAR", g3.volumes)
+        self.assertEqual(g3.volumes["EBAR"].shape, "TUBS")
+        self.assertEqual(g3.volumes["EBAR"].par[3:], [-15.0, 15.0])
+        ebar_pls = [p for p in g3.placements if p.child == "EBAR"]
+        self.assertEqual(len(ebar_pls), 12)
+
+        # Verify GSPOSP deduplicates identical parameter tuples into one logical volume
+        g3.gsvolu("EBSP", "TRD1", 1, [], subsystem="EC")
+        v1 = g3.gsposp("EBSP", 1, "EBAL", 0.0, 0.0, 1.0, 0, "ONLY", [10.0, 12.0, 200.0, 0.25])
+        v2 = g3.gsposp("EBSP", 2, "EBAL", 0.0, 0.0, 2.0, 0, "ONLY", [10.0, 12.0, 200.0, 0.25])
+        v3 = g3.gsposp("EBSP", 3, "EBAL", 0.0, 0.0, 3.0, 0, "ONLY", [12.0, 14.0, 200.0, 0.25])
+        self.assertEqual(v1, v2)
+        self.assertNotEqual(v1, v3)
+
+        # Verify EcalVolumeSolver decodes EVOL/EVLF/ELNF/ECRP/ESCO/ECGN
+        st = BosBankStore()
+        ecgn = [0] * 49
+        ecgn[42] = float_to_int(-0.0327)
+        st.add_table("ECGN", 1, 49, [ecgn])
+        esco = [0] * 27
+        esco[21] = 2
+        st.add_table("ESCO", 1, 27, [[0] * 27, esco])
+        st.add_table("EVOL", 1, 10, [[1] + ascii_to_ints("B test", 4) + [0, 2, 1, 0, 0]])
+        st.add_table(
+            "ELNF",
+            1,
+            9,
+            [
+                [1] + ascii_to_ints("P1", 4) + [float_to_int(1.0), 0, 0, float_to_int(-10.0)],
+                [2] + ascii_to_ints("P2", 4) + [0, float_to_int(1.0), 0, float_to_int(-20.0)],
+                [3] + ascii_to_ints("P3", 4) + [0, 0, float_to_int(1.0), float_to_int(-30.0)],
+            ],
+        )
+        st.add_table("EVLF", 1, 5, [[1, 1, 1, 1, 1], [2, 1, 2, 2, 1], [3, 1, 3, 3, 1]])
+        st.add_table("ECRP", 1, 6, [[1, 1, 1, 1, 2, 3]])
+        solver = EcalVolumeSolver(st, 1)
+        self.assertTrue(solver.available)
+        self.assertAlmostEqual(solver.tilt_rad, -0.0327, places=4)
+        c = solver.corners("B test", 2)
+        self.assertAlmostEqual(c[1][0], 10.0, places=4)
+        self.assertAlmostEqual(c[1][1], 20.0, places=4)
+        self.assertAlmostEqual(c[1][2], 30.0, places=4)
+
 
 class TestEndToEndTier1Conversion(unittest.TestCase):
     def test_synthetic_aleph_tier1_conversion_and_validation(self) -> None:
@@ -346,10 +445,10 @@ class TestEndToEndTier1Conversion(unittest.TestCase):
             stats = convert_aleph_to_db(store, db_path, period=200000)
 
             self.assertEqual(stats.period, 200000)
-            self.assertEqual(stats.subsystems_built, ["BP", "VD", "IT", "SI"])
+            self.assertEqual(stats.subsystems_built, ["BP", "VD", "IT", "TP", "SI", "CO", "QU"])
             self.assertEqual(stats.vdet_faces_placed, 2)
             self.assertEqual(stats.scal_layers_placed, 12)
-            self.assertEqual(stats.sensitive_volumes, 3)  # VWSS, ITC, SSIL
+            self.assertEqual(stats.sensitive_volumes, 4)  # VWSS, ITC, TPHF, SSIL
             self.assertEqual(stats.magnetic_fields, 1)
 
             with LepacyDatabase.open(db_path, read_only=True) as db:
@@ -372,6 +471,7 @@ class TestEndToEndTier1Conversion(unittest.TestCase):
                     {
                         "VWSS": ("VD", "tracker"),
                         "ITC": ("IT", "tracker"),
+                        "TPHF": ("TP", "tracker"),
                         "SSIL": ("SI", "calorimeter"),
                     },
                 )
