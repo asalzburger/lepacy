@@ -218,10 +218,26 @@ class TestEndToEndConversionAndCli(unittest.TestCase):
 
                 # Verify DSTARS padding ('FE  ' -> 'FE**') on /VD**/PLP4
                 mat_row = db.conn.execute(
-                    "SELECT m.name FROM logical_volumes lv JOIN materials m ON lv.material_id=m.id "
+                    "SELECT m.name, lv.is_sensitive, lv.sensitive_type "
+                    "FROM logical_volumes lv JOIN materials m ON lv.material_id=m.id "
                     "WHERE lv.source_path='/VD**/PLP4'"
                 ).fetchone()
                 self.assertEqual(mat_row["name"], "FE**")
+                self.assertEqual(mat_row["is_sensitive"], 0)
+                self.assertIsNone(mat_row["sensitive_type"])
+
+                # Verify active silicon wafer /VD**/PLP1 (SI**) is tagged sensitive tracker,
+                # while passive material-override /VD**/PLP3 (AL**) is NOT sensitive.
+                sens_rows = {
+                    r["source_path"]: (r["is_sensitive"], r["sensitive_type"])
+                    for r in db.conn.execute(
+                        "SELECT source_path, is_sensitive, sensitive_type FROM logical_volumes "
+                        "WHERE source_path IN ('/VD**/PLP1', '/VD**/PLP3', '/BEA*/TUBE')"
+                    )
+                }
+                self.assertEqual(sens_rows["/VD**/PLP1"], (1, "tracker"))
+                self.assertEqual(sens_rows["/VD**/PLP3"], (0, None))
+                self.assertEqual(sens_rows["/BEA*/TUBE"], (0, None))
 
                 # Verify COMG frame_offset compensation on /BEA*/COMP and its child /BEA*/COMP/SUB1:
                 # COMP had REFR z=+100 mm and frame_offset x=+50 mm -> placement at (50, 0, 100) mm.
