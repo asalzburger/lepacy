@@ -22,9 +22,11 @@ from lepacy_db.models import Epoch, MagneticField
 
 from .aggean import place_scal_92, place_vdet_faces_92, place_vdet_faces_96, run_aggean
 from .bos_daf import AdbrEpoch, BosBankStore, BosDafFile
+from .ecal import EcalVolumeSolver, build_ecal
 from .geant3_builder import CM_TO_MM, Geant3Builder
+from .tpc_coil_quad import build_coil, build_quad, build_tpc, read_tpc_dimensions
 
-DEFAULT_SUBSYSTEMS: tuple[str, ...] = ("BP", "VD", "IT", "SI")
+DEFAULT_SUBSYSTEMS: tuple[str, ...] = ("BP", "VD", "IT", "TP", "EC", "CO", "QU", "SI")
 
 # Fiducial envelope defaults matching standard GALEPH FIDU card (cm)
 DEFAULT_ALRMAX_CM = 650.0
@@ -147,26 +149,25 @@ def _compute_aglim(
             zlim[6] = igeo.rtabl(4, 11)
     rlim[5] = max(rlim[5], rlim[3])
 
-    # TPC outer bounds from TGEO (keeps CDET/ECEA/ECEB at full ALEPH physical z/r even when TPC not yet built)
+    # TPC outer bounds from TCGD (exact agchck.F formula)
     tp_st = epoch.setup("TP")
-    tgeo = store.algtdb("TGEO", tp_st)
-    if tgeo is not None and tgeo.nrow >= 1:
-        # TGEO row 1: cols 4=RTPCMN, 5=RTPCMX, 6=ZTPCMX, 7=DRTPMN, 8=DRTPMX, 9=DZTPMX
-        rtpcmn = tgeo.rtabl(1, 4)
-        rtpcmx = tgeo.rtabl(1, 5)
-        ztpcmx = tgeo.rtabl(1, 6)
-        drtpmn = tgeo.rtabl(1, 7)
-        drtpmx = tgeo.rtabl(1, 8)
-        dztpmx = tgeo.rtabl(1, 9)
-        rlim[3] = max(rlim[3], rtpcmn - drtpmn)
-        zlim[1] = max(zlim[1], ztpcmx + dztpmx)
-        rlim[5] = max(rlim[5], rtpcmx + drtpmx)
-    else:
-        # Fallback nominal ALEPH TPC bounds (cm)
-        zlim[1] = max(zlim[1], 240.0)
-        rlim[5] = max(rlim[5], 180.0)
+    rtpcmn, rtpcmx, ztpcmx, drtpmn, drtpmx, dztpmx = read_tpc_dimensions(store, tp_st)
+    rlim[3] = max(rlim[3], rtpcmn - drtpmn)
+    zlim[1] = max(zlim[1], ztpcmx + dztpmx)
+    rlim[5] = max(rlim[5], rtpcmx + drtpmx)
 
-    # Coil inner radius & half-length from COG1 (gives AGLIMR(6) for ECEA/ECEB outer radius)
+    # ECAL barrel & endcap bounds from EVOL/ELNF/ECRP (exact agchck.F formula)
+    ec_st = epoch.setup("EC")
+    ec_solver = EcalVolumeSolver(store, ec_st)
+    if ec_solver.available:
+        c_ee = ec_solver.corners("E external", 1)
+        zlim[2] = max(zlim[2], c_ee[1][2])
+        c_eb = ec_solver.corners("B external", 2)
+        zlim[1] = max(zlim[1], abs(c_eb[1][2]))
+        rlim[6] = max(rlim[5], abs(c_eb[5][1]))
+        rlim[5] = max(rlim[5], abs(c_eb[1][1]))
+
+    # Coil inner/outer radius & half-length from COG1 (agchck.F)
     cog1 = store.algtdb("COG1", 1)
     if cog1 is not None and cog1.nrow >= 1:
         rlim[6] = max(rlim[6], cog1.rtabl(1, 8))
@@ -177,7 +178,15 @@ def _compute_aglim(
         rlim[7] = max(rlim[7], 292.0)
         zlim[3] = max(zlim[3], 350.0)
 
-    # Ensure ECEA/ECEB zmax covers SCAL + ECAL endcaps (nominal 315 cm if not exceeded by BPG1)
+    # Quadrupole envelope outer radius AGLIMR(4) from QUG1 (agchck.F)
+    qug1 = store.algtdb("QUG1", 1)
+    if qug1 is not None:
+        for i in range(1, qug1.nrow + 1):
+            rlim[4] = max(rlim[4], qug1.rtabl(i, 9))
+    if rlim[4] <= 0.0:
+        rlim[4] = 28.0
+
+    # Ensure ECEA/ECEB zmax covers SCAL + ECAL endcaps (nominal 315 cm if not exceeded by BPG1/ECAL)
     zlim[2] = max(zlim[2], 315.0)
     if zlim[5] <= zlim[1]:
         zlim[5] = zlim[1] + 10.0
@@ -218,6 +227,8 @@ def convert_aleph_to_db(
     bp_st = epoch_meta.setup("BP")
     vd_st = epoch_meta.setup("VD")
     it_st = epoch_meta.setup("IT")
+    tp_st = epoch_meta.setup("TP")
+    ec_st = epoch_meta.setup("EC")
     si_st = epoch_meta.setup("SI")
 
     # 1. Top-level fiducial envelope ALEF
@@ -271,8 +282,13 @@ def convert_aleph_to_db(
         g3.mark_sensitive("ITC", "tracker")
         stats.subsystems_built.append("IT")
 
-    # 6. ECAL Endcap envelopes ECEA/ECEB + SCAL (SI)
-    if "SI" in sel_set and si_st > 0:
+    # 6. TPC (TP)
+    if "TP" in sel_set and tp_st > 0:
+        build_tpc(store, g3, tp_st, rlim, zlim)
+        stats.subsystems_built.append("TP")
+
+    # 7. ECAL Endcap envelopes ECEA/ECEB (shared by ECAL, LCAL, SATR, SCAL)
+    if any(s in sel_set for s in ("EC", "LC", "SA", "SI")):
         med_eec = g3.gstmed(g3.iagmed + 1, "EC ENDCAP REGION$", 15, 0, iagfld, g3.field_kg, 20.0, 0.5, 0.1, 0.1, 1.0)
         if bp_st >= 2:
             pcon_par = [
@@ -293,10 +309,29 @@ def convert_aleph_to_db(
         g3.gspos("ECEA", 1, "ALEF", 0.0, 0.0, 0.0, 1, "ONLY")
         g3.gspos("ECEB", 1, "ALEF", 0.0, 0.0, 0.0, 2, "ONLY")
 
+    # 8. ECAL (EC: barrel + endcap + passive cables/feet/electronics)
+    if "EC" in sel_set and ec_st > 0:
+        if build_ecal(store, g3, ec_st, rlim, zlim, alrmax=DEFAULT_ALRMAX_CM, alzmax=DEFAULT_ALZMAX_CM) is not None:
+            stats.subsystems_built.append("EC")
+
+    # 9. SCAL (SI)
+    if "SI" in sel_set and si_st > 0:
         run_aggean(store, g3, "SI", si_st, is_sensitive_det=True)
         stats.scal_layers_placed = place_scal_92(store, g3, epoch_meta.first_run)
         g3.mark_sensitive("SSIL", "calorimeter")
         stats.subsystems_built.append("SI")
+
+    # 10. Superconducting Solenoid Coil (CO)
+    if "CO" in sel_set:
+        build_coil(store, g3, rlim, zlim)
+        if "COIL" in g3.volumes:
+            stats.subsystems_built.append("CO")
+
+    # 11. Forward / Backward Low-Beta Quadrupoles (QU)
+    if "QU" in sel_set:
+        build_quad(store, g3, rlim, zlim, DEFAULT_ALZMAX_CM)
+        if "QUEA" in g3.volumes:
+            stats.subsystems_built.append("QU")
 
     # 7. Export to canonical LEPacy SQLite with ALEPH 1.5 T solenoid field
     # Solenoid radius from COG1 row 2 (264.7 cm = 2647 mm) and half-length ~ 317.5 cm

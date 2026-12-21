@@ -333,6 +333,9 @@ class Geant3Builder:
         self.rotations: dict[int, Transform3D] = {0: Transform3D.identity()}
         self.volumes: dict[str, G3Volume] = {}
         self.placements: list[G3Placement] = []
+        self._gsposp_cache: dict[tuple[str, tuple[float, ...]], str] = {}
+        self._gsposp_counts: dict[str, int] = {}
+        self._sensitive_rules: dict[str, str] = {}
 
         self.iagmat: int = 0
         self.iagmed: int = 0
@@ -340,6 +343,7 @@ class Geant3Builder:
 
         # Track material name -> imat (using GALEPH's 16-char stripped prefix convention)
         self._mat_by_name16: dict[str, int] = {}
+        self._med_by_name: dict[str, int] = {}
 
     # ------------------------------------------------------------------
     # Materials & Mixtures
@@ -511,7 +515,19 @@ class Geant3Builder:
         self.media[itmed] = med
         if itmed > self.iagmed:
             self.iagmed = itmed
+        self._med_by_name.setdefault(med.name, itmed)
         return itmed
+
+    def find_medium(self, name: str, default: int = 1) -> int:
+        """Port of ALEPH ``AGMEDI(name)``: look up a tracking medium by name."""
+        key = _clean_geant_name(name)
+        if key in self._med_by_name:
+            return self._med_by_name[key]
+        low = key.lower()
+        for k, itmed in self._med_by_name.items():
+            if k.lower() == low:
+                return itmed
+        return default
 
     def gsrotm(
         self,
@@ -541,12 +557,15 @@ class Geant3Builder:
     # ------------------------------------------------------------------
     def gsvolu(self, name: str, shape: str, numed: int, par: list[float], *, subsystem: str) -> str:
         vname = name.strip()
+        stype = self._sensitive_rules.get(vname)
         self.volumes[vname] = G3Volume(
             name=vname,
             shape=shape.strip().upper(),
             itmed=int(numed),
             par=[float(x) for x in par],
             subsystem=subsystem,
+            is_sensitive=stype is not None,
+            sensitive_type=stype,
         )
         return vname
 
@@ -574,11 +593,114 @@ class Geant3Builder:
             )
         )
 
+    def gsposp(
+        self,
+        name: str,
+        nr: int,
+        mother: str,
+        x: float,
+        y: float,
+        z: float,
+        irot: int,
+        only: str,
+        par: list[float],
+    ) -> str:
+        """Port of GEANT3 ``GSPOSP``: place a parameterized volume with explicit dimensions.
+
+        Deduplicates identical ``(name, par)`` variants so repeated shapes share one
+        ``logical_volume`` template in SQLite/DD4hep.
+        """
+        base = name.strip()
+        if base not in self.volumes:
+            raise KeyError(f"GSPOSP: template volume '{base}' not defined via gsvolu()")
+        tmpl = self.volumes[base]
+        par_f = [float(p) for p in par]
+        key = (base, tuple(round(p, 7) for p in par_f))
+        if key in self._gsposp_cache:
+            vname = self._gsposp_cache[key]
+        else:
+            idx = self._gsposp_counts.get(base, 0) + 1
+            self._gsposp_counts[base] = idx
+            vname = f"{base}__p{idx}"
+            self.volumes[vname] = G3Volume(
+                name=vname,
+                shape=tmpl.shape,
+                itmed=tmpl.itmed,
+                par=par_f,
+                subsystem=tmpl.subsystem,
+                is_sensitive=tmpl.is_sensitive or (base in self._sensitive_rules),
+                sensitive_type=tmpl.sensitive_type or self._sensitive_rules.get(base),
+            )
+            self._gsposp_cache[key] = vname
+        self.gspos(vname, nr, mother, x, y, z, irot, only)
+        return vname
+
+    def gsdvn2(
+        self,
+        name: str,
+        mother: str,
+        ndiv: int,
+        iaxis: int,
+        c0_deg: float = 0.0,
+        numed: int | None = None,
+        *,
+        subsystem: str | None = None,
+    ) -> str:
+        """Port of GEANT3 ``GSDVN2`` / ``GSDVN`` for phi-sector divisions (``iaxis == 2``)."""
+        mname = mother.strip()
+        if mname not in self.volumes:
+            raise KeyError(f"GSDVN2: mother volume '{mname}' not defined")
+        if iaxis != 2:
+            raise NotImplementedError(f"GSDVN2 currently supports phi divisions (iaxis=2), got {iaxis}")
+        mvol = self.volumes[mname]
+        med = numed if (numed is not None and numed > 0) else mvol.itmed
+        sub = subsystem or mvol.subsystem
+
+        if mvol.shape == "TUBE":
+            rmin, rmax, dz = mvol.par[:3]
+            step = 360.0 / float(ndiv)
+            half = 0.5 * step
+            self.gsvolu(name, "TUBS", med, [rmin, rmax, dz, -half, half], subsystem=sub)
+        elif mvol.shape == "TUBS":
+            rmin, rmax, dz, p1, p2 = mvol.par[:5]
+            span = p2 - p1
+            if span <= 0.0:
+                span += 360.0
+            step = span / float(ndiv)
+            half = 0.5 * step
+            self.gsvolu(name, "TUBS", med, [rmin, rmax, dz, -half, half], subsystem=sub)
+        elif mvol.shape == "PCON":
+            phi1, dphi = mvol.par[0], mvol.par[1]
+            nz = int(round(mvol.par[2]))
+            step = dphi / float(ndiv)
+            half = 0.5 * step
+            new_par = [-half, step, float(nz)] + list(mvol.par[3 : 3 + 3 * nz])
+            self.gsvolu(name, "PCON", med, new_par, subsystem=sub)
+        else:
+            raise NotImplementedError(f"GSDVN2 phi-division not supported for mother shape '{mvol.shape}'")
+
+        for k in range(1, ndiv + 1):
+            phi_center = (c0_deg + (k - 0.5) * step) % 360.0
+            phi_y = (phi_center + 90.0) % 360.0
+            irot = self.gsrotm(self.iagrot + 1, 90.0, phi_center, 90.0, phi_y, 0.0, 0.0)
+            self.gspos(name, k, mname, 0.0, 0.0, 0.0, irot, "ONLY")
+        return name.strip()
+
+    def gsdvn(self, name: str, mother: str, ndiv: int, iaxis: int, *, subsystem: str | None = None) -> str:
+        """Port of GEANT3 ``GSDVN`` (``C0 = 0``, inherit mother medium)."""
+        return self.gsdvn2(name, mother, ndiv, iaxis, c0_deg=0.0, numed=None, subsystem=subsystem)
+
     def mark_sensitive(self, vol_name: str, sensitive_type: str) -> None:
         vname = vol_name.strip()
+        self._sensitive_rules[vname] = sensitive_type
         if vname in self.volumes:
             self.volumes[vname].is_sensitive = True
             self.volumes[vname].sensitive_type = sensitive_type
+        prefix = f"{vname}__p"
+        for k, v in self.volumes.items():
+            if k.startswith(prefix):
+                v.is_sensitive = True
+                v.sensitive_type = sensitive_type
 
     # ------------------------------------------------------------------
     # Export to canonical LEPacy SQLite
