@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LEPacy — LEP Event Display Console (FCC / Key4hep)</title>
+  <meta name="description" content="LEPacy: Bringing LEP simulation and data into the FCC software stack. Late-1980s style 4-panel event display for OPAL, DELPHI, ALEPH, and L3.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="crt-enabled">
+  <div class="workstation-shell">
+    <!-- Top CERN Late-80s Console Header -->
+    <header class="console-header">
+      <div class="header-brand">
+        <div class="logo-block">
+          <span class="cern-tag">CERN // LEP 1989–2000 &rarr; FCC</span>
+          <h1 class="wordmark" aria-label="LEPacy">
+            <span class="wordmark-lep">LEP</span><span class="wordmark-acy">acy</span>
+          </h1>
+        </div>
+        <div class="header-divider" aria-hidden="true"></div>
+        <p class="tagline">
+          Bringing LEP simulation and data into the FCC software stack.
+        </p>
+      </div>
+
+      <div class="header-meta">
+        <div class="telemetry-strip" aria-label="System telemetry">
+          <div class="telemetry-cell">
+            <span class="telemetry-label">RING</span>
+            <span class="telemetry-value">26.659 km</span>
+          </div>
+          <div class="telemetry-cell">
+            <span class="telemetry-label">STACK</span>
+            <span class="telemetry-value">DD4hep / G4 / EDM4hep</span>
+          </div>
+          <div class="telemetry-cell telemetry-status">
+            <span class="led led-amber" aria-hidden="true"></span>
+            <span class="telemetry-label">EVENTS</span>
+            <span class="telemetry-value" id="event-buffer-status">0 LOADED</span>
+          </div>
+        </div>
+        <a
+          class="motif-btn repo-btn"
+          href="https://github.com/asalzburger/lepacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="View LEPacy repository on GitHub"
+        >
+          [GITHUB REPO]
+        </a>
+      </div>
+    </header>
+
+    <!-- Motif / X11 Control Bar -->
+    <nav class="control-bar" aria-label="Display controls">
+      <div class="control-group">
+        <span class="control-prefix">DISPLAY::QUAD_RPHI</span>
+        <button type="button" class="motif-btn active" id="btn-crt" aria-pressed="true">
+          CRT: ON
+        </button>
+        <button type="button" class="motif-btn" id="btn-labels" aria-pressed="false">
+          SUBDETECTOR LABELS: OFF
+        </button>
+        <button type="button" class="motif-btn" id="btn-quad" hidden>
+          [ESC] RETURN TO 4-PANEL
+        </button>
+      </div>
+      <div class="control-group control-notice">
+        <span class="led led-green" aria-hidden="true"></span>
+        <span class="notice-text">GEOMETRY READY &mdash; AWAITING GEANT4 SIMULATED EVENT RESOURCES</span>
+      </div>
+    </nav>
+
+    <!-- 4-Panel Historic LEP Event Display Grid -->
+    <main class="quad-grid" id="quad-grid" aria-label="Four-panel LEP detector event displays">
+      <!-- Panel 1: OPAL (GROPE) -->
+      <section class="display-window" data-detector="opal" aria-label="OPAL Event Display">
+        <div class="window-titlebar">
+          <div class="titlebar-left">
+            <span class="win-box" aria-hidden="true"></span>
+            <span class="win-title">OPAL :: GROPE [R-&Phi;]</span>
+          </div>
+          <div class="titlebar-right">
+            <span class="win-state">IDLE &middot; B=0.435T</span>
+            <button type="button" class="win-action" data-action="maximize" title="Expand OPAL display" aria-label="Expand OPAL display">
+              [MAX]
+            </button>
+          </div>
+        </div>
+        <div class="viewport-well viewport-crt">
+          <canvas id="canvas-opal" class="display-canvas" aria-label="OPAL detector R-phi cross-section, no event loaded"></canvas>
+          <div class="crt-overlay" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- Panel 2: DELPHI (DELGRA) -->
+      <section class="display-window" data-detector="delphi" aria-label="DELPHI Event Display">
+        <div class="window-titlebar">
+          <div class="titlebar-left">
+            <span class="win-box" aria-hidden="true"></span>
+            <span class="win-title">DELPHI :: DELGRA [R-&Phi;]</span>
+          </div>
+          <div class="titlebar-right">
+            <span class="win-state">IDLE &middot; B=1.23T</span>
+            <button type="button" class="win-action" data-action="maximize" title="Expand DELPHI display" aria-label="Expand DELPHI display">
+              [MAX]
+            </button>
+          </div>
+        </div>
+        <div class="viewport-well viewport-crt">
+          <canvas id="canvas-delphi" class="display-canvas" aria-label="DELPHI detector R-phi cross-section, no event loaded"></canvas>
+          <div class="crt-overlay" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- Panel 3: ALEPH (DALI) -->
+      <section class="display-window" data-detector="aleph" aria-label="ALEPH Event Display">
+        <div class="window-titlebar">
+          <div class="titlebar-left">
+            <span class="win-box" aria-hidden="true"></span>
+            <span class="win-title">ALEPH :: DALI_F1 [R-&Phi;]</span>
+          </div>
+          <div class="titlebar-right">
+            <span class="win-state">IDLE &middot; B=1.50T</span>
+            <button type="button" class="win-action" data-action="maximize" title="Expand ALEPH display" aria-label="Expand ALEPH display">
+              [MAX]
+            </button>
+          </div>
+        </div>
+        <div class="viewport-well viewport-crt viewport-dali">
+          <canvas id="canvas-aleph" class="display-canvas" aria-label="ALEPH detector R-phi cross-section, no event loaded"></canvas>
+          <div class="crt-overlay" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- Panel 4: L3 (REL3 Plotter) -->
+      <section class="display-window" data-detector="l3" aria-label="L3 Event Display">
+        <div class="window-titlebar">
+          <div class="titlebar-left">
+            <span class="win-box" aria-hidden="true"></span>
+            <span class="win-title">L3 :: REL3_PLOT [R-&Phi;]</span>
+          </div>
+          <div class="titlebar-right">
+            <span class="win-state">IDLE &middot; B=0.50T</span>
+            <button type="button" class="win-action" data-action="maximize" title="Expand L3 display" aria-label="Expand L3 display">
+              [MAX]
+            </button>
+          </div>
+        </div>
+        <div class="viewport-well viewport-paper">
+          <canvas id="canvas-l3" class="display-canvas" aria-label="L3 detector R-phi cross-section, no event loaded"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Live Coordinate & Subdetector Inspection Readout -->
+    <footer class="console-footer">
+      <div class="cursor-readout" id="cursor-readout">
+        <span class="readout-prompt">PROBE&gt;</span>
+        <span id="probe-text">Move pointer over any detector cross-section to inspect R-&Phi; coordinates and subdetectors &middot; Double-click any panel to maximize</span>
+      </div>
+      <div class="footer-right">
+        <span>X11/MOTIF CONSOLE &middot; REV 1989.08</span>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

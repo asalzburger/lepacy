@@ -1,0 +1,536 @@
+/* ==========================================================================
+   LEPacy — Late-1980s CERN Control-Room / X11 Motif Event Display Console
+   ========================================================================== */
+
+:root {
+  --chassis-bg: #15181e;
+  --panel-bg: #252a34;
+  --panel-hi: #343b48;
+  --panel-lo: #101318;
+  --bevel-light: #596375;
+  --bevel-mid: #3a4250;
+  --bevel-dark: #0a0c10;
+
+  --ink-primary: #e4e9f2;
+  --ink-muted: #98a4b8;
+  --phosphor-amber: #ffb000;
+  --phosphor-green: #38ff7a;
+  --cern-cyan: #4cd4ff;
+  --retro-magenta: #e068c0;
+  --retro-red: #ff4a3d;
+
+  --font-mono: 'IBM Plex Mono', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Courier New', monospace;
+  --font-display: 'Silkscreen', 'IBM Plex Mono', 'Courier New', monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--chassis-bg);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+
+/* Subtle late-80s workstation chassis dither/grid background */
+body {
+  background-image:
+    radial-gradient(rgba(76, 212, 255, 0.045) 1px, transparent 0),
+    linear-gradient(180deg, #181c23 0%, #12151b 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+.workstation-shell {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100vh;
+}
+
+/* ==========================================================================
+   Top Console Header (Classic Motif / Tektronix Beveled Bar)
+   ========================================================================== */
+.console-header {
+  background: linear-gradient(180deg, #2d3340 0%, #222730 100%);
+  border-top: 2px solid var(--bevel-light);
+  border-left: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-dark);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(0, 0, 0, 0.45);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.logo-block {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cern-tag {
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  color: var(--cern-cyan);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.wordmark {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  text-shadow:
+    2px 2px 0 #090b10,
+    0 0 12px rgba(255, 176, 0, 0.25);
+}
+
+.wordmark-lep {
+  color: var(--phosphor-amber);
+}
+
+.wordmark-acy {
+  color: #f0f4ff;
+}
+
+.header-divider {
+  width: 2px;
+  height: 32px;
+  background: linear-gradient(90deg, var(--bevel-dark) 50%, var(--bevel-light) 50%);
+}
+
+.tagline {
+  margin: 0;
+  max-width: 310px;
+  font-size: 12px;
+  color: #dce4f0;
+  letter-spacing: 0.01em;
+}
+
+.header-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.telemetry-strip {
+  display: flex;
+  align-items: stretch;
+  background: #101319;
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-light);
+  border-bottom: 1px solid var(--bevel-light);
+}
+
+.telemetry-cell {
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-right: 1px solid #242a35;
+}
+
+.telemetry-cell:last-child {
+  border-right: none;
+}
+
+.telemetry-status {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+}
+
+.telemetry-label {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.telemetry-value {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--phosphor-green);
+  letter-spacing: 0.04em;
+}
+
+.telemetry-status .telemetry-value {
+  color: var(--phosphor-amber);
+}
+
+/* Console LEDs */
+.led {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.7);
+  flex-shrink: 0;
+}
+
+.led-amber {
+  background: var(--phosphor-amber);
+  box-shadow: 0 0 6px var(--phosphor-amber);
+}
+
+.led-green {
+  background: var(--phosphor-green);
+  box-shadow: 0 0 6px var(--phosphor-green);
+}
+
+/* Motif 3D Bevel Buttons */
+.motif-btn {
+  appearance: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink-primary);
+  background: #303745;
+  border-top: 2px solid var(--bevel-light);
+  border-left: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-dark);
+  padding: 5px 10px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 0.08s ease;
+}
+
+.motif-btn:hover {
+  background: #3c4557;
+  color: #ffffff;
+}
+
+.motif-btn:active,
+.motif-btn.active {
+  background: #1d222c;
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-right: 2px solid var(--bevel-light);
+  border-bottom: 2px solid var(--bevel-light);
+  color: var(--phosphor-amber);
+}
+
+.motif-btn[hidden] {
+  display: none;
+}
+
+.repo-btn {
+  color: var(--cern-cyan);
+}
+
+/* ==========================================================================
+   Control Bar
+   ========================================================================== */
+.control-bar {
+  background: var(--panel-bg);
+  border-top: 2px solid var(--bevel-light);
+  border-left: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-dark);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.control-prefix {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cern-cyan);
+  letter-spacing: 0.08em;
+  padding-right: 4px;
+}
+
+.control-notice {
+  background: #11141b;
+  border-top: 1px solid var(--bevel-dark);
+  border-left: 1px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-mid);
+  border-bottom: 1px solid var(--bevel-mid);
+  padding: 4px 10px;
+}
+
+.notice-text {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--phosphor-green);
+}
+
+/* ==========================================================================
+   4-Panel Event Display Grid
+   ========================================================================== */
+.quad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1;
+}
+
+.display-window {
+  background: var(--panel-bg);
+  border-top: 2px solid var(--bevel-light);
+  border-left: 2px solid var(--bevel-light);
+  border-right: 2px solid var(--bevel-dark);
+  border-bottom: 2px solid var(--bevel-dark);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Classic X11 / Motif Window Titlebar */
+.window-titlebar {
+  background: linear-gradient(90deg, #2b3f66 0%, #243352 60%, #1f2b42 100%);
+  border-top: 1px solid #5d7bb5;
+  border-left: 1px solid #5d7bb5;
+  border-right: 1px solid #0f1624;
+  border-bottom: 1px solid #0f1624;
+  padding: 3px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  user-select: none;
+}
+
+.display-window[data-detector="opal"] .window-titlebar {
+  background: linear-gradient(90deg, #353b47 0%, #242933 100%);
+  border-top-color: #6b768c;
+  border-left-color: #6b768c;
+}
+
+.display-window[data-detector="delphi"] .window-titlebar {
+  background: linear-gradient(90deg, #4b2d47 0%, #2b1d2b 100%);
+  border-top-color: #9e6596;
+  border-left-color: #9e6596;
+}
+
+.display-window[data-detector="aleph"] .window-titlebar {
+  background: linear-gradient(90deg, #273e84 0%, #1c2c5e 100%);
+  border-top-color: #6382dc;
+  border-left-color: #6382dc;
+}
+
+.display-window[data-detector="l3"] .window-titlebar {
+  background: linear-gradient(90deg, #434954 0%, #2e333b 100%);
+  border-top-color: #848e9e;
+  border-left-color: #848e9e;
+}
+
+.titlebar-left,
+.titlebar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.win-box {
+  width: 11px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.55);
+  display: inline-block;
+}
+
+.win-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f4f7ff;
+}
+
+.win-state {
+  font-size: 10px;
+  color: rgba(230, 238, 255, 0.78);
+  letter-spacing: 0.05em;
+}
+
+.win-action {
+  appearance: none;
+  background: rgba(15, 19, 28, 0.55);
+  color: #f0f4ff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.45);
+  border-left: 1px solid rgba(255, 255, 255, 0.45);
+  border-right: 1px solid rgba(0, 0, 0, 0.8);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.8);
+  cursor: pointer;
+}
+
+.win-action:hover {
+  background: rgba(255, 176, 0, 0.2);
+  color: var(--phosphor-amber);
+}
+
+/* Recessed CRT / Plotter Viewport */
+.viewport-well {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 0.96;
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-right: 2px solid var(--bevel-light);
+  border-bottom: 2px solid var(--bevel-light);
+  overflow: hidden;
+  background: #000000;
+}
+
+.viewport-dali {
+  background: #30479a;
+}
+
+.viewport-paper {
+  background: #ffffff;
+}
+
+.display-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* Subtle Late-80s CRT Phosphor Scanlines & Tube Vignette (Dark CRTs Only) */
+.crt-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.18) 0px,
+      rgba(0, 0, 0, 0.18) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 68%,
+      rgba(0, 0, 0, 0.34) 100%
+    );
+}
+
+body.crt-enabled .crt-overlay {
+  opacity: 1;
+}
+
+/* Maximized Single-Panel Mode */
+.quad-grid.has-maximized {
+  grid-template-columns: 1fr;
+}
+
+.quad-grid.has-maximized .display-window:not(.is-maximized) {
+  display: none;
+}
+
+.quad-grid.has-maximized .display-window.is-maximized {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ==========================================================================
+   Bottom Status / Probe Bar
+   ========================================================================== */
+.console-footer {
+  background: #101319;
+  border-top: 2px solid var(--bevel-dark);
+  border-left: 2px solid var(--bevel-dark);
+  border-right: 1px solid var(--bevel-light);
+  border-bottom: 1px solid var(--bevel-light);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+
+.cursor-readout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #d6e0f0;
+  min-width: 0;
+}
+
+.readout-prompt {
+  color: var(--phosphor-amber);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.footer-right {
+  color: var(--ink-muted);
+  letter-spacing: 0.08em;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+@media (max-width: 860px) {
+  .quad-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .header-divider {
+    display: none;
+  }
+
+  .console-header {
+    padding: 10px;
+  }
+
+  .wordmark {
+    font-size: 24px;
+  }
+}

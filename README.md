@@ -2,6 +2,8 @@
 
 **LEPacy** (*LEP + Legacy*) — reviving the LEP detectors (**A**LEPH, **D**ELPHI, **L**3, **O**PAL) in **DD4hep** and the modern Key4hep software ecosystem via a shared canonical SQLite geometry database.
 
+- **Web Console (GitHub Pages):** [asalzburger.github.io/lepacy](https://asalzburger.github.io/lepacy/) — late-1980s style 4-panel LEP event display console (`docs/site/`)
+
 ```text
   delphi/tools/cargo2db  ──┐
   aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
