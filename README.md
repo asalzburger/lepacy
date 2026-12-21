@@ -7,7 +7,7 @@
 ```text
   delphi/tools/cargo2db  ──┐
   aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
-  opal/tools/geant32db   ──┤
+  opal/tools/gopal2db    ──┤
   l3/tools/geant32db     ──┘
 ```
 
@@ -16,7 +16,7 @@
 - `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), zero-dependency Python API/validator (`lepacy_db`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`)
 - `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`, `delphi/tests/`)
 - `aleph/` — ALEPH detector revival (`aleph/tools/galeph2db`, `aleph/compact/ALEPH.xml`, `aleph/tests/`)
-- `opal/` — OPAL detector revival (planned)
+- `opal/` — OPAL detector revival (`opal/tools/gopal2db`, `opal/compact/OPAL.xml`, `opal/tests/`)
 - `l3/` — L3 detector revival (planned)
 
 ---
@@ -58,7 +58,7 @@ cmake --install build
 
 ### 3. Activate the LEPacy DD4hep runtime
 
-Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
+Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `LEPACY_OPAL_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
 
 ```bash
 # From the build tree:
@@ -162,6 +162,35 @@ ALEPH_SQLITE_DB=/tmp/aleph_2000.sqlite \
 ddsim --compactFile "$LEPACY_ALEPH_COMPACT" \
   --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
   --numberOfEvents 20 --outputFile /tmp/aleph_sim.edm4hep.root
+```
+
+### 7. Convert and simulate OPAL (LEP1 `fullg134.fzinit` / LEP2 `fullg142.fxinit`)
+
+```bash
+# 1. Convert full OPAL ZEBRA FZ geometry (requires /cvmfs/opal.cern.ch)
+python3 -m gopal2db convert \
+  /cvmfs/opal.cern.ch/db/fullg142.fxinit \
+  -o /tmp/opal_fullg142.sqlite \
+  --validate
+
+# 2. Verify DD4hep geometry & 0.435 T warm solenoid
+lepacy_dd4hep_check \
+  --db /tmp/opal_fullg142.sqlite \
+  --experiment opal \
+  --tag opal_fullg142 \
+  --expect-bz 0.435
+
+# 3. Validate compact XML via geoPluginRun
+OPAL_SQLITE_DB=/tmp/opal_fullg142.sqlite \
+geoPluginRun -input "$LEPACY_OPAL_COMPACT" \
+  -plugin DD4hep_DetectorCheck -geometry -structure
+
+# 4. Run full Geant4 simulation via ddsim (17 per-subdetector EDM4hep hit collections)
+# Note: on macOS with SIP, invoke via `python3 "$(which ddsim)"` so DYLD_LIBRARY_PATH is preserved.
+OPAL_SQLITE_DB=/tmp/opal_fullg142.sqlite \
+ddsim --compactFile "$LEPACY_OPAL_COMPACT" \
+  --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
+  --numberOfEvents 20 --outputFile /tmp/opal_sim.edm4hep.root
 ```
 
 ---

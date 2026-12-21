@@ -93,6 +93,34 @@ RigidTransform composeRigid(const RigidTransform& a, const RigidTransform& b) no
   return out;
 }
 
+/// Apply left Z-reflection S_z = diag(1, 1, -1) to a rigid transform: S_z * (R, t).
+RigidTransform leftReflectZ(const RigidTransform& t) noexcept {
+  RigidTransform out = t;
+  out.r[6] = -out.r[6];
+  out.r[7] = -out.r[7];
+  out.r[8] = -out.r[8];
+  out.tz = -out.tz;
+  return out;
+}
+
+/// Factor any orthogonal transform M into M = R_proper * S_z^reflected with det(R_proper) = +1.
+/// Eliminates det = -1 matrices before ROOT/Geant4 so DD4hep's Geant4VolumeManager never loses
+/// reflected volume paths inside TGeoVolumeAssemblies (e.g. OPAL -z endcaps via ROTM#2).
+bool factorReflection(const RigidTransform& t, RigidTransform& out_proper) noexcept {
+  const double det = t.r[0] * (t.r[4] * t.r[8] - t.r[5] * t.r[7]) -
+                     t.r[1] * (t.r[3] * t.r[8] - t.r[5] * t.r[6]) +
+                     t.r[2] * (t.r[3] * t.r[7] - t.r[4] * t.r[6]);
+  out_proper = t;
+  if (det >= 0.0) {
+    return false;
+  }
+  // Multiply on the right by S_z = diag(1, 1, -1): negate column 2 so det(out_proper) = +1.
+  out_proper.r[2] = -out_proper.r[2];
+  out_proper.r[5] = -out_proper.r[5];
+  out_proper.r[8] = -out_proper.r[8];
+  return true;
+}
+
 /// Quantized transform signature for exact structural deduplication (0.1 um / 1e-7 rot).
 std::string transformKey(const RigidTransform& t) {
   if (t.isIdentity()) return "I";
@@ -265,7 +293,7 @@ class BuilderContext {
     const auto mit = data_.materials.find(*rec.material_id);
     if (mit == data_.materials.end()) return true;
     const MaterialRecord& mat = mit->second;
-    if (mat.state == "vacuum" || mat.density_g_cm3 <= 1e-12) return true;
+    if (mat.state == "vacuum" || mat.state == "gas" || mat.density_g_cm3 <= 1e-12) return true;
     std::string mup = toUpper(mat.name);
     return mup == "AIR" || mup == "VACUUM";
   }
@@ -441,8 +469,9 @@ class BuilderContext {
     dd4hep::Solid solid;
   };
 
-  const DedupSolid& getOrCreateSolid(int64_t solid_id) {
-    auto it = solid_by_db_id_.find(solid_id);
+  const DedupSolid& getOrCreateSolid(int64_t solid_id, bool reflect_z = false) {
+    const uint64_t skey = (static_cast<uint64_t>(solid_id) << 1) | (reflect_z ? 1ULL : 0ULL);
+    auto it = solid_by_db_id_.find(skey);
     if (it != solid_by_db_id_.end()) return it->second;
 
     const auto sit = data_.solids.find(solid_id);
@@ -453,7 +482,7 @@ class BuilderContext {
 
     if (rec.shape_type == "assembly") {
       DedupSolid ds{0, true, dd4hep::Solid()};
-      return solid_by_db_id_.emplace(solid_id, ds).first->second;
+      return solid_by_db_id_.emplace(skey, ds).first->second;
     }
 
     std::string sig;
@@ -463,42 +492,49 @@ class BuilderContext {
         throw std::runtime_error("LepacyGeometryBuilder: missing boolean_ops row for solid '" + rec.name + "'");
       }
       const BooleanOpRecord& bop = bit->second;
-      const DedupSolid& left = getOrCreateSolid(bop.left_solid_id);
-      const DedupSolid& right = getOrCreateSolid(bop.right_solid_id);
+      RigidTransform btr_eff = reflect_z ? leftReflectZ(bop.transform) : bop.transform;
+      RigidTransform btr_proper;
+      bool right_refl = factorReflection(btr_eff, btr_proper);
+      const DedupSolid& left = getOrCreateSolid(bop.left_solid_id, reflect_z);
+      const DedupSolid& right = getOrCreateSolid(bop.right_solid_id, right_refl);
 
       if (opts_.deduplicate_solids) {
         sig = "B|" + bop.op + "|" + std::to_string(left.canonical_id) + "|" + std::to_string(right.canonical_id) +
-              "|" + transformKey(bop.transform);
+              "|" + transformKey(btr_proper);
         auto dup_it = solid_by_sig_.find(sig);
         if (dup_it != solid_by_sig_.end()) {
           ++stats_.reused_solids;
-          return solid_by_db_id_.emplace(solid_id, dup_it->second).first->second;
+          return solid_by_db_id_.emplace(skey, dup_it->second).first->second;
         }
       }
 
-      std::string sname = allocUniqueSolidName(sanitizeName(rec.name));
-      dd4hep::Solid sol = makeBooleanSolid(sname, bop.op, left.solid, right.solid, bop.transform);
+      std::string sname = allocUniqueSolidName(sanitizeName(rec.name) + (reflect_z ? "_rz" : ""));
+      dd4hep::Solid sol = makeBooleanSolid(sname, bop.op, left.solid, right.solid, btr_proper);
       DedupSolid ds{++next_solid_canonical_id_, false, sol};
       ++stats_.unique_solids;
       if (opts_.deduplicate_solids) solid_by_sig_.emplace(sig, ds);
-      return solid_by_db_id_.emplace(solid_id, ds).first->second;
+      return solid_by_db_id_.emplace(skey, ds).first->second;
     }
 
+    const bool z_symmetric = (rec.shape_type == "box" || rec.shape_type == "tube" ||
+                              rec.shape_type == "eltube" || rec.shape_type == "hype");
+    const bool eff_refl = reflect_z && !z_symmetric;
+
     if (opts_.deduplicate_solids) {
-      sig = rec.shape_type + "|" + rec.params_json;
+      sig = rec.shape_type + (eff_refl ? "|RZ|" : "|") + rec.params_json;
       auto dup_it = solid_by_sig_.find(sig);
       if (dup_it != solid_by_sig_.end()) {
         ++stats_.reused_solids;
-        return solid_by_db_id_.emplace(solid_id, dup_it->second).first->second;
+        return solid_by_db_id_.emplace(skey, dup_it->second).first->second;
       }
     }
 
-    std::string sname = allocUniqueSolidName(sanitizeName(rec.name));
-    dd4hep::Solid sol = makePrimitiveSolid(sname, rec.shape_type, rec.params_json);
+    std::string sname = allocUniqueSolidName(sanitizeName(rec.name) + (eff_refl ? "_rz" : ""));
+    dd4hep::Solid sol = makePrimitiveSolid(sname, rec.shape_type, rec.params_json, eff_refl);
     DedupSolid ds{++next_solid_canonical_id_, false, sol};
     ++stats_.unique_solids;
     if (opts_.deduplicate_solids) solid_by_sig_.emplace(sig, ds);
-    return solid_by_db_id_.emplace(solid_id, ds).first->second;
+    return solid_by_db_id_.emplace(skey, ds).first->second;
   }
 
   struct DedupVolume {
@@ -512,14 +548,18 @@ class BuilderContext {
   /// `depth` is the depth of this volume below the subdetector's `system` placement
   /// (so its direct children sit at `depth + 1`, getting PhysVolID field `d{depth+1}`
   /// whenever they lead to sensitive volumes).
-  const DedupVolume& getOrCreateVolume(int64_t lvol_id, int depth, bool filter_children_by_subsystem = false) {
+  const DedupVolume& getOrCreateVolume(int64_t lvol_id,
+                                       int depth,
+                                       bool filter_children_by_subsystem = false,
+                                       bool reflect_z = false) {
     const bool subtree_sens = hasSensitiveInSubtree(lvol_id);
     // Passive volumes deduplicate depth-independently; sensitive branches include depth
-    // so `d1..d6` PhysVolID bitfields never collide across depths.
+    // so `d1..d10` PhysVolID bitfields never collide across depths.
     const int cache_depth = (subtree_sens && !filter_children_by_subsystem) ? depth : -1;
-    const uint64_t vkey = (static_cast<uint64_t>(lvol_id) << 8) ^
+    const uint64_t vkey = (static_cast<uint64_t>(lvol_id) << 9) ^
                           static_cast<uint64_t>((cache_depth + 2) & 0x7F) ^
-                          (filter_children_by_subsystem ? 0x80ULL : 0ULL);
+                          (filter_children_by_subsystem ? 0x80ULL : 0ULL) ^
+                          (reflect_z ? 0x100ULL : 0ULL);
 
     auto it = vol_by_key_.find(vkey);
     if (it != vol_by_key_.end()) return it->second;
@@ -529,13 +569,13 @@ class BuilderContext {
       throw std::runtime_error("LepacyGeometryBuilder: missing logical_volume id " + std::to_string(lvol_id));
     }
     const LogicalVolumeRecord& rec = lit->second;
-    const DedupSolid& dsol = getOrCreateSolid(rec.solid_id);
+    const DedupSolid& dsol = getOrCreateSolid(rec.solid_id, reflect_z);
 
     struct ResolvedChild {
       std::size_t child_canonical_id{0};
       bool has_sensitive{false};
       dd4hep::Volume child_vol;
-      const PlacementRecord* placement{nullptr};
+      RigidTransform proper_transform;
       std::string tkey;
     };
     std::vector<ResolvedChild> children;
@@ -549,13 +589,16 @@ class BuilderContext {
             continue;
           }
         }
-        const DedupVolume& cvol = getOrCreateVolume(pl.child_vol_id, depth + 1, false);
+        RigidTransform t_eff = reflect_z ? leftReflectZ(pl.transform) : pl.transform;
+        RigidTransform t_proper;
+        bool child_refl = factorReflection(t_eff, t_proper);
+        const DedupVolume& cvol = getOrCreateVolume(pl.child_vol_id, depth + 1, false, child_refl);
         if (cvol.is_empty_assembly) {
           ++stats_.empty_assemblies_skipped;
           continue;
         }
         children.push_back(
-            ResolvedChild{cvol.canonical_id, cvol.has_sensitive, cvol.volume, &pl, transformKey(pl.transform)});
+            ResolvedChild{cvol.canonical_id, cvol.has_sensitive, cvol.volume, t_proper, transformKey(t_proper)});
       }
     }
 
@@ -568,7 +611,7 @@ class BuilderContext {
     if (!effective_assembly && opts_.promote_disjoint_mothers && !children.empty()) {
       std::size_t n_disjoint = 0;
       for (const auto& ch : children) {
-        if (isDaughterBBoxDisjoint(dsol.solid, ch.child_vol, ch.placement->transform)) {
+        if (isDaughterBBoxDisjoint(dsol.solid, ch.child_vol, ch.proper_transform)) {
           ++n_disjoint;
         }
       }
@@ -663,7 +706,7 @@ class BuilderContext {
 
     for (const auto& ch : children) {
       int copy_no = copy_counts[ch.child_vol.ptr()]++;
-      dd4hep::PlacedVolume pv = placeFast(vol, ch.child_vol, copy_no, ch.placement->transform, stats_);
+      dd4hep::PlacedVolume pv = placeFast(vol, ch.child_vol, copy_no, ch.proper_transform, stats_);
       if (ch.has_sensitive && depth_field) {
         pv.addPhysVolID(depth_field, sens_sibling_idx++);
         ++stats_.sensitive_placements;
@@ -735,7 +778,8 @@ class BuilderContext {
     dd4hep::VisAttr va = desc_.visAttributes(vname);
     if (!va.isValid()) {
       va = dd4hep::VisAttr(vname);
-      if (family == "DELF" || raw_sub == "DELF" || family == "ALEF" || raw_sub == "ALEF") {
+      if (family == "DELF" || raw_sub == "DELF" || family == "ALEF" || raw_sub == "ALEF" ||
+          family == "OPAL" || raw_sub == "OPAL") {
         va.setVisible(false);
         va.setShowDaughters(true);
       } else {
@@ -786,7 +830,8 @@ class BuilderContext {
 
   static dd4hep::Solid makePrimitiveSolid(const std::string& name,
                                           const std::string& shape_type,
-                                          const std::string& params_json) {
+                                          const std::string& params_json,
+                                          bool reflect_z = false) {
     const json p = json::parse(params_json);
 
     if (shape_type == "box") {
@@ -809,6 +854,10 @@ class BuilderContext {
       double rmax1 = p.at("rmax1").get<double>() * dd4hep::mm;
       double rmin2 = p.at("rmin2").get<double>() * dd4hep::mm;
       double rmax2 = p.at("rmax2").get<double>() * dd4hep::mm;
+      if (reflect_z) {
+        std::swap(rmin1, rmin2);
+        std::swap(rmax1, rmax2);
+      }
       double phi0 = p.value("phi_start", 0.0) * dd4hep::rad;
       double dphi = p.value("phi_delta", 2.0 * M_PI) * dd4hep::rad;
       return dd4hep::ConeSegment(name, dz, rmin1, rmax1, rmin2, rmax2, phi0, phi0 + dphi);
@@ -820,6 +869,12 @@ class BuilderContext {
       auto z = p.at("z").get<std::vector<double>>();
       auto rmin = p.at("rmin").get<std::vector<double>>();
       auto rmax = p.at("rmax").get<std::vector<double>>();
+      if (reflect_z) {
+        std::reverse(z.begin(), z.end());
+        std::reverse(rmin.begin(), rmin.end());
+        std::reverse(rmax.begin(), rmax.end());
+        for (double& zv : z) zv = -zv;
+      }
       for (std::size_t i = 0; i < z.size(); ++i) {
         z[i] *= dd4hep::mm;
         rmin[i] *= dd4hep::mm;
@@ -835,6 +890,12 @@ class BuilderContext {
       auto z = p.at("z").get<std::vector<double>>();
       auto rmin = p.at("rmin").get<std::vector<double>>();
       auto rmax = p.at("rmax").get<std::vector<double>>();
+      if (reflect_z) {
+        std::reverse(z.begin(), z.end());
+        std::reverse(rmin.begin(), rmin.end());
+        std::reverse(rmax.begin(), rmax.end());
+        for (double& zv : z) zv = -zv;
+      }
       for (std::size_t i = 0; i < z.size(); ++i) {
         z[i] *= dd4hep::mm;
         rmin[i] *= dd4hep::mm;
@@ -844,18 +905,59 @@ class BuilderContext {
     }
 
     if (shape_type == "trd") {
-      return dd4hep::Trd2(name, p.at("dx1").get<double>() * dd4hep::mm, p.at("dx2").get<double>() * dd4hep::mm,
-                          p.at("dy1").get<double>() * dd4hep::mm, p.at("dy2").get<double>() * dd4hep::mm,
-                          p.at("dz").get<double>() * dd4hep::mm);
+      double dx1 = p.at("dx1").get<double>() * dd4hep::mm;
+      double dx2 = p.at("dx2").get<double>() * dd4hep::mm;
+      double dy1 = p.at("dy1").get<double>() * dd4hep::mm;
+      double dy2 = p.at("dy2").get<double>() * dd4hep::mm;
+      if (reflect_z) {
+        std::swap(dx1, dx2);
+        std::swap(dy1, dy2);
+      }
+      return dd4hep::Trd2(name, dx1, dx2, dy1, dy2, p.at("dz").get<double>() * dd4hep::mm);
     }
 
     if (shape_type == "trap") {
-      return dd4hep::Trap(name, p.at("dz").get<double>() * dd4hep::mm, p.at("theta").get<double>() * dd4hep::rad,
-                          p.at("phi").get<double>() * dd4hep::rad, p.at("h1").get<double>() * dd4hep::mm,
-                          p.at("bl1").get<double>() * dd4hep::mm, p.at("tl1").get<double>() * dd4hep::mm,
-                          p.at("alpha1").get<double>() * dd4hep::rad, p.at("h2").get<double>() * dd4hep::mm,
-                          p.at("bl2").get<double>() * dd4hep::mm, p.at("tl2").get<double>() * dd4hep::mm,
-                          p.at("alpha2").get<double>() * dd4hep::rad);
+      // Geant4's G4Trap::CheckParameters() / MakePlanes() rejects exact 0.0 wedge edges
+      // (e.g. OPAL EE triangular-prism blocks EEE6/EEE8/EET5) and tiny single-precision
+      // non-coplanarity drift (e.g. OPAL EB lead-glass blocks EBPB with ~1e-5 slope drift).
+      // Clamp half-lengths to >= 1e-3 mm and project side slopes to exact coplanarity.
+      double dz = std::max(1e-3, p.at("dz").get<double>());
+      double h1 = std::max(1e-3, p.at("h1").get<double>());
+      double bl1 = std::max(1e-3, p.at("bl1").get<double>());
+      double tl1 = std::max(1e-3, p.at("tl1").get<double>());
+      double h2 = std::max(1e-3, p.at("h2").get<double>());
+      double bl2 = std::max(1e-3, p.at("bl2").get<double>());
+      double tl2 = std::max(1e-3, p.at("tl2").get<double>());
+      double a1 = p.at("alpha1").get<double>();
+      double a2 = p.at("alpha2").get<double>();
+      double theta = p.at("theta").get<double>();
+      double phi = p.at("phi").get<double>();
+      if (std::abs(a1 - a2) > 0.0 && std::abs(a1 - a2) < 1e-3) {
+        double am = 0.5 * (a1 + a2);
+        a1 = am;
+        a2 = am;
+      }
+      double s1 = (tl1 - bl1) / h1;
+      double s2 = (tl2 - bl2) / h2;
+      if (std::abs(s1 - s2) > 1e-9 && std::abs(s1 - s2) < 1e-2) {
+        double sm = 0.5 * (s1 + s2);
+        double m1 = 0.5 * (bl1 + tl1);
+        double m2 = 0.5 * (bl2 + tl2);
+        bl1 = std::max(1e-3, m1 - 0.5 * sm * h1);
+        tl1 = std::max(1e-3, m1 + 0.5 * sm * h1);
+        bl2 = std::max(1e-3, m2 - 0.5 * sm * h2);
+        tl2 = std::max(1e-3, m2 + 0.5 * sm * h2);
+      }
+      if (reflect_z) {
+        std::swap(h1, h2);
+        std::swap(bl1, bl2);
+        std::swap(tl1, tl2);
+        std::swap(a1, a2);
+        phi += M_PI;
+      }
+      return dd4hep::Trap(name, dz * dd4hep::mm, theta * dd4hep::rad, phi * dd4hep::rad,
+                          h1 * dd4hep::mm, bl1 * dd4hep::mm, tl1 * dd4hep::mm, a1 * dd4hep::rad,
+                          h2 * dd4hep::mm, bl2 * dd4hep::mm, tl2 * dd4hep::mm, a2 * dd4hep::rad);
     }
 
     if (shape_type == "arb8") {
@@ -863,8 +965,9 @@ class BuilderContext {
       const auto& verts = p.at("vertices");
       double xy[16];
       for (std::size_t i = 0; i < 8; ++i) {
-        xy[2 * i] = verts.at(i).at(0).get<double>() * dd4hep::mm;
-        xy[2 * i + 1] = verts.at(i).at(1).get<double>() * dd4hep::mm;
+        std::size_t src = reflect_z ? ((i + 4) % 8) : i;
+        xy[2 * i] = verts.at(src).at(0).get<double>() * dd4hep::mm;
+        xy[2 * i + 1] = verts.at(src).at(1).get<double>() * dd4hep::mm;
       }
       return dd4hep::EightPointSolid(name, dz, xy);
     }
@@ -874,14 +977,19 @@ class BuilderContext {
       double rmax = p.at("rmax").get<double>() * dd4hep::mm;
       double th0 = p.at("theta_start").get<double>() * dd4hep::rad;
       double dth = p.at("theta_delta").get<double>() * dd4hep::rad;
+      if (reflect_z) {
+        th0 = M_PI * dd4hep::rad - (th0 + dth);
+      }
       double phi0 = p.at("phi_start").get<double>() * dd4hep::rad;
       double dphi = p.at("phi_delta").get<double>() * dd4hep::rad;
       return dd4hep::Sphere(name, rmin, rmax, th0, th0 + dth, phi0, phi0 + dphi);
     }
 
     if (shape_type == "paraboloid") {
-      return dd4hep::Paraboloid(name, p.at("rlo").get<double>() * dd4hep::mm, p.at("rhi").get<double>() * dd4hep::mm,
-                                p.at("dz").get<double>() * dd4hep::mm);
+      double rlo = p.at("rlo").get<double>() * dd4hep::mm;
+      double rhi = p.at("rhi").get<double>() * dd4hep::mm;
+      if (reflect_z) std::swap(rlo, rhi);
+      return dd4hep::Paraboloid(name, rlo, rhi, p.at("dz").get<double>() * dd4hep::mm);
     }
 
     if (shape_type == "eltube") {
@@ -903,9 +1011,16 @@ class BuilderContext {
       double dphi = p.at("phi_delta").get<double>() * dd4hep::rad;
       const auto& nl = p.at("n_low");
       const auto& nh = p.at("n_high");
-      return dd4hep::CutTube(name, rmin, rmax, dz, phi0, phi0 + dphi, nl.at(0).get<double>(), nl.at(1).get<double>(),
-                             nl.at(2).get<double>(), nh.at(0).get<double>(), nh.at(1).get<double>(),
-                             nh.at(2).get<double>());
+      double lx = nl.at(0).get<double>(), ly = nl.at(1).get<double>(), lz = nl.at(2).get<double>();
+      double hx = nh.at(0).get<double>(), hy = nh.at(1).get<double>(), hz = nh.at(2).get<double>();
+      if (reflect_z) {
+        std::swap(lx, hx);
+        std::swap(ly, hy);
+        double tmp = lz;
+        lz = -hz;
+        hz = -tmp;
+      }
+      return dd4hep::CutTube(name, rmin, rmax, dz, phi0, phi0 + dphi, lx, ly, lz, hx, hy, hz);
     }
 
     if (shape_type == "tessellated") {
@@ -913,9 +1028,10 @@ class BuilderContext {
       const auto& jfacets = p.at("facets");
       std::vector<dd4hep::TessellatedSolid::Vertex> verts;
       verts.reserve(jverts.size());
+      const double zsgn = reflect_z ? -1.0 : 1.0;
       for (const auto& v : jverts) {
         verts.emplace_back(v.at(0).get<double>() * dd4hep::mm, v.at(1).get<double>() * dd4hep::mm,
-                           v.at(2).get<double>() * dd4hep::mm);
+                           zsgn * v.at(2).get<double>() * dd4hep::mm);
       }
       dd4hep::TessellatedSolid ts(name, verts);
       for (const auto& f : jfacets) {
@@ -947,7 +1063,7 @@ class BuilderContext {
   std::size_t next_vol_canonical_id_{0};
 
   std::unordered_map<int64_t, dd4hep::Material> material_cache_;
-  std::unordered_map<int64_t, DedupSolid> solid_by_db_id_;
+  std::unordered_map<uint64_t, DedupSolid> solid_by_db_id_;
   std::unordered_map<std::string, DedupSolid> solid_by_sig_;
   std::unordered_map<uint64_t, DedupVolume> vol_by_key_;
   std::unordered_map<std::string, DedupVolume> vol_by_sig_;
@@ -1001,9 +1117,11 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
       sdet.setPlacement(pv);
     } else if (selected.size() == 1) {
       const auto& item = selected.front();
-      const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/0, false);
+      RigidTransform t_world_raw = composeRigid(root_pl.transform, item.transform);
+      RigidTransform t_world;
+      bool refl = factorReflection(t_world_raw, t_world);
+      const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/0, false, refl);
       if (!sub_vol.is_empty_assembly) {
-        RigidTransform t_world = composeRigid(root_pl.transform, item.transform);
         dd4hep::PlacedVolume pv = placeFast(world, sub_vol.volume, det_id, t_world, stats);
         pv.addPhysVolID("system", det_id);
         sdet.setPlacement(pv);
@@ -1021,13 +1139,15 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
       int sens_d1 = 1;
       std::size_t placed_in_env = 0;
       for (const auto& item : selected) {
-        const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/1, false);
+        RigidTransform t_item;
+        bool refl = factorReflection(item.transform, t_item);
+        const auto& sub_vol = ctx.getOrCreateVolume(item.vol_id, /*depth=*/1, false, refl);
         if (sub_vol.is_empty_assembly) {
           ++stats.empty_assemblies_skipped;
           continue;
         }
         int copy_no = copy_counts[sub_vol.volume.ptr()]++;
-        dd4hep::PlacedVolume cpv = placeFast(envelope, sub_vol.volume, copy_no, item.transform, stats);
+        dd4hep::PlacedVolume cpv = placeFast(envelope, sub_vol.volume, copy_no, t_item, stats);
         if (sub_vol.has_sensitive) {
           cpv.addPhysVolID("d1", sens_d1++);
           ++stats.sensitive_placements;
@@ -1043,9 +1163,11 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
   } else if (data.root_placements.size() == 1) {
     const PlacementRecord& rp = data.root_placements.front();
     const bool has_filter = !opts.subsystems.empty() || !opts.exclude_subsystems.empty();
-    const auto& root_vol = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/0, has_filter);
+    RigidTransform t_root;
+    bool refl = factorReflection(rp.transform, t_root);
+    const auto& root_vol = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/0, has_filter, refl);
     if (!root_vol.is_empty_assembly) {
-      dd4hep::PlacedVolume pv = placeFast(world, root_vol.volume, rp.copy_no, rp.transform, stats);
+      dd4hep::PlacedVolume pv = placeFast(world, root_vol.volume, rp.copy_no, t_root, stats);
       pv.addPhysVolID("system", det_id);
       sdet.setPlacement(pv);
     }
@@ -1055,13 +1177,15 @@ dd4hep::DetElement buildGeometry(dd4hep::Detector& description,
     std::unordered_map<const TGeoVolume*, int> copy_counts;
     int sens_d1 = 1;
     for (const PlacementRecord& rp : data.root_placements) {
-      const auto& rv = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/1, false);
+      RigidTransform t_root;
+      bool refl = factorReflection(rp.transform, t_root);
+      const auto& rv = ctx.getOrCreateVolume(rp.child_vol_id, /*depth=*/1, false, refl);
       if (rv.is_empty_assembly) {
         ++stats.empty_assemblies_skipped;
         continue;
       }
       int copy_no = copy_counts[rv.volume.ptr()]++;
-      dd4hep::PlacedVolume cpv = placeFast(envelope, rv.volume, copy_no, rp.transform, stats);
+      dd4hep::PlacedVolume cpv = placeFast(envelope, rv.volume, copy_no, t_root, stats);
       if (rv.has_sensitive) {
         cpv.addPhysVolID("d1", sens_d1++);
         ++stats.sensitive_placements;
