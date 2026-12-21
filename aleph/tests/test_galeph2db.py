@@ -479,6 +479,121 @@ class TestEndToEndTier1Conversion(unittest.TestCase):
                 self.assertAlmostEqual(bf["bz"], 1.5)
                 self.assertAlmostEqual(bf["r_max_mm"], 2647.0, places=2)
 
+    def test_hcal_and_lcal_builders_on_synthetic_banks(self) -> None:
+        store = _build_synthetic_aleph_store()
+
+        # Add minimal HCAL banks (HCAL, HBGE, HEGE, HEND, HBDE, HCOS)
+        hcal_r = [0] * 13
+        hcal_r[10] = float_to_int(2.2)
+        hcal_r[11] = float_to_int(5.0)
+        hcal_r[12] = float_to_int(10.0)
+        store.add_table("HCAL", 1, 13, [hcal_r])
+
+        hbge_r = [0] * 10
+        hbge_r[3] = float_to_int(297.3)
+        hbge_r[4] = float_to_int(468.4)
+        hbge_r[5] = float_to_int(365.4)
+        hbge_r[6] = float_to_int(0.5)
+        hbge_r[7] = float_to_int(298.9)
+        hbge_r[8] = float_to_int(0.0)
+        store.add_table("HBGE", 1, 10, [hbge_r])
+
+        hege_r = [0] * 12
+        hege_r[3] = float_to_int(315.0)
+        hege_r[4] = float_to_int(365.4)
+        hege_r[5] = float_to_int(365.4)
+        hege_r[6] = float_to_int(483.4)
+        hege_r[7] = float_to_int(45.0)
+        hege_r[8] = float_to_int(45.0)
+        hege_r[9] = float_to_int(210.0)
+        hege_r[10] = float_to_int(435.0)
+        store.add_table("HEGE", 1, 12, [hege_r])
+
+        hend_r = [0] * 17
+        hend_r[15] = 7
+        hend_r[16] = 15
+        store.add_table("HEND", 1, 17, [hend_r])
+
+        hbde_r = [0] * 129
+        hbde_r[3], hbde_r[4] = float_to_int(13.0), float_to_int(33.0)
+        hbde_r[5], hbde_r[6] = float_to_int(13.0), float_to_int(6.0)
+        hbde_r[7], hbde_r[8] = float_to_int(1.0), float_to_int(1.0)
+        store.add_table("HBDE", 1, 129, [hbde_r])
+
+        hcos_r = [0] * 10
+        hcos_r[1] = float_to_int(1.4)
+        store.add_table("HCOS", 321, 10, [hcos_r])
+
+        # Add minimal LCAL banks (LCAL, LMTY, LSCO, LALI)
+        lcal_r = [0] * 41
+        lcal_r[4] = 2
+        lcal_r[6] = float_to_int(10.0)
+        lcal_r[7] = float_to_int(52.0)
+        lcal_r[8] = float_to_int(45.3)
+        lcal_r[9] = float_to_int(0.5)
+        lcal_r[10] = float_to_int(0.5)
+        lcal_r[11] = float_to_int(0.5)
+        lcal_r[12] = float_to_int(0.5)
+        lcal_r[13] = float_to_int(0.4)
+        lcal_r[14] = float_to_int(0.6)
+        lcal_r[15] = float_to_int(3.7)
+        lcal_r[16] = float_to_int(0.15)
+        lcal_r[17] = float_to_int(10.5)
+        lcal_r[18] = float_to_int(-1.0)
+        lcal_r[19] = float_to_int(1.0)
+        lcal_r[20] = float_to_int(12.0)
+        lcal_r[21] = float_to_int(48.0)
+        lcal_r[22] = float_to_int(0.5)
+        lcal_r[23] = float_to_int(1.0)
+        lcal_r[24] = float_to_int(1.0)
+        lcal_r[25] = float_to_int(0.1)
+        lcal_r[26] = float_to_int(1.0)
+        lcal_r[27] = float_to_int(1.0)
+        lcal_r[28] = float_to_int(0.1)
+        lcal_r[29], lcal_r[30], lcal_r[31] = float_to_int(2.0), float_to_int(20.0), float_to_int(1.0)
+        lcal_r[32], lcal_r[33], lcal_r[34] = float_to_int(2.0), float_to_int(20.0), float_to_int(1.0)
+        lcal_r[35], lcal_r[36] = float_to_int(0.0), float_to_int(25.0)
+        lcal_r[38], lcal_r[39] = float_to_int(0.0), float_to_int(25.0)
+        store.add_table("LCAL", 7, 41, [lcal_r])
+
+        lmty_r = [0] * 30
+        lmty_r[13] = float_to_int(3.7)
+        lmty_r[15] = float_to_int(2.0)
+        lmty_r[17] = float_to_int(8.0)
+        lmty_r[18] = float_to_int(16.0)
+        lmty_r[19] = float_to_int(12.0)
+        lmty_r[25] = float_to_int(1.0)
+        lmty_r[26] = float_to_int(1.0)
+        lmty_r[27] = float_to_int(0.8)
+        lmty_r[28] = float_to_int(20.0)
+        lmty_r[29] = float_to_int(15.0)
+        store.add_table("LMTY", 1, 30, [lmty_r])
+
+        lsco_rows = []
+        for z_sign in (262.0, -262.0):
+            r = [0] * 13
+            r[7] = float_to_int(z_sign)
+            lsco_rows.append(r)
+        store.add_table("LSCO", 1, 13, lsco_rows)
+        store.add_table("LALI", 53000, 15, [[0] * 15 for _ in range(4)])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "aleph_p3.sqlite"
+            stats = convert_aleph_to_db(store, db_path, period=200000)
+            self.assertIn("HC", stats.subsystems_built)
+            self.assertIn("LC", stats.subsystems_built)
+
+            with LepacyDatabase.open(db_path, read_only=True) as db:
+                rep = validate_database(db)
+                self.assertTrue(rep.ok, f"Validation errors: {rep.errors}")
+
+            with sqlite3.connect(db_path) as conn:
+                subs_sens = {
+                    r[0]
+                    for r in conn.execute("SELECT DISTINCT subsystem FROM logical_volumes WHERE is_sensitive=1")
+                }
+                self.assertTrue({"VD", "IT", "TP", "SI", "LC", "HC"}.issubset(subs_sens))
+
 
 if __name__ == "__main__":
     unittest.main()

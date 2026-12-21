@@ -14,6 +14,7 @@ Phase 1 (``aleph-bos-aggean``) implements:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
@@ -24,9 +25,12 @@ from .aggean import place_scal_92, place_vdet_faces_92, place_vdet_faces_96, run
 from .bos_daf import AdbrEpoch, BosBankStore, BosDafFile
 from .ecal import EcalVolumeSolver, build_ecal
 from .geant3_builder import CM_TO_MM, Geant3Builder
+from .hcal import build_hcal, read_hcal_params
+from .lcal import build_lcal, read_lcal_bounds
+from .muon import build_muon, compute_muon_limits
 from .tpc_coil_quad import build_coil, build_quad, build_tpc, read_tpc_dimensions
 
-DEFAULT_SUBSYSTEMS: tuple[str, ...] = ("BP", "VD", "IT", "TP", "EC", "CO", "QU", "SI")
+DEFAULT_SUBSYSTEMS: tuple[str, ...] = ("BP", "VD", "IT", "TP", "EC", "LC", "SI", "CO", "QU", "HC", "MU")
 
 # Fiducial envelope defaults matching standard GALEPH FIDU card (cm)
 DEFAULT_ALRMAX_CM = 650.0
@@ -167,6 +171,32 @@ def _compute_aglim(
         rlim[6] = max(rlim[5], abs(c_eb[5][1]))
         rlim[5] = max(rlim[5], abs(c_eb[1][1]))
 
+    # LCAL bounds (agchck.F)
+    lc_st = epoch.setup("LC")
+    lc_bounds = read_lcal_bounds(store, lc_st)
+    if lc_bounds is not None:
+        lc_ri, lc_ro, lc_zmax = lc_bounds
+        zlim[2] = max(zlim[2], lc_zmax)
+        rlim[6] = max(rlim[6], lc_ri, lc_ro)
+
+    # HCAL barrel & endcap bounds (agchck.F)
+    hp = read_hcal_params(store, epoch.first_run)
+    if hp is not None:
+        rlim[4] = max(rlim[4], hp.hcrmin[1], hp.hcrmin[2])
+        zlim[4] = max(zlim[2], hp.hczmax[1], hp.hczmax[2])
+        zlim[2] = max(zlim[2], hp.hczmin[1])
+        rlim[6] = max(rlim[6], hp.hcrmax[1])
+        rlim[7] = max(rlim[7], hp.hcrmin[0])
+        zlim[3] = max(zlim[3], hp.hczmax[0])
+        rlim[8] = max(rlim[8], hp.hcrmax[0] / math.cos(math.pi / 12.0), rlim[7])
+
+    # MUON middle-angle & endcap bounds (agchck.F)
+    mu_rmin, mu_zin = compute_muon_limits(store, epoch.first_run, alrmax)
+    if mu_rmin is not None:
+        rlim[8] = max(rlim[8], mu_rmin)
+    if mu_zin is not None:
+        zlim[4] = max(zlim[4], mu_zin)
+
     # Coil inner/outer radius & half-length from COG1 (agchck.F)
     cog1 = store.algtdb("COG1", 1)
     if cog1 is not None and cog1.nrow >= 1:
@@ -185,6 +215,10 @@ def _compute_aglim(
             rlim[4] = max(rlim[4], qug1.rtabl(i, 9))
     if rlim[4] <= 0.0:
         rlim[4] = 28.0
+    if rlim[8] <= rlim[7]:
+        rlim[8] = max(rlim[7] + 180.0, 485.0)
+    if zlim[4] <= zlim[3]:
+        zlim[4] = max(zlim[3] + 120.0, 485.0)
 
     # Ensure ECEA/ECEB zmax covers SCAL + ECAL endcaps (nominal 315 cm if not exceeded by BPG1/ECAL)
     zlim[2] = max(zlim[2], 315.0)
@@ -229,7 +263,10 @@ def convert_aleph_to_db(
     it_st = epoch_meta.setup("IT")
     tp_st = epoch_meta.setup("TP")
     ec_st = epoch_meta.setup("EC")
+    lc_st = epoch_meta.setup("LC")
     si_st = epoch_meta.setup("SI")
+    hc_st = epoch_meta.setup("HC")
+    mu_st = epoch_meta.setup("MU")
 
     # 1. Top-level fiducial envelope ALEF
     g3.gsvolu("ALEF", "TUBE", 1, [0.0, DEFAULT_ALRMAX_CM, DEFAULT_ALZMAX_CM], subsystem="ALEF")
@@ -314,24 +351,41 @@ def convert_aleph_to_db(
         if build_ecal(store, g3, ec_st, rlim, zlim, alrmax=DEFAULT_ALRMAX_CM, alzmax=DEFAULT_ALZMAX_CM) is not None:
             stats.subsystems_built.append("EC")
 
-    # 9. SCAL (SI)
+    # 9. LCAL (LC: luminosity calorimeter inside ECEA/ECEB)
+    if "LC" in sel_set and lc_st > 0:
+        if build_lcal(store, g3, lc_st, epoch_meta.first_run, epoch_meta.period, rlim):
+            stats.subsystems_built.append("LC")
+
+    # 10. SCAL (SI: silicon luminosity calorimeter inside ECEA/ECEB)
     if "SI" in sel_set and si_st > 0:
         run_aggean(store, g3, "SI", si_st, is_sensitive_det=True)
         stats.scal_layers_placed = place_scal_92(store, g3, epoch_meta.first_run)
         g3.mark_sensitive("SSIL", "calorimeter")
         stats.subsystems_built.append("SI")
 
-    # 10. Superconducting Solenoid Coil (CO)
+    # 11. Superconducting Solenoid Coil (CO)
     if "CO" in sel_set:
         build_coil(store, g3, rlim, zlim)
         if "COIL" in g3.volumes:
             stats.subsystems_built.append("CO")
 
-    # 11. Forward / Backward Low-Beta Quadrupoles (QU)
+    # 12. Forward / Backward Low-Beta Quadrupoles (QU)
     if "QU" in sel_set:
         build_quad(store, g3, rlim, zlim, DEFAULT_ALZMAX_CM)
         if "QUEA" in g3.volumes:
             stats.subsystems_built.append("QU")
+
+    # 13. Hadron Calorimeter (HC: barrel + endcaps, must precede MUON so HBAR exists for MUB1)
+    if "HC" in sel_set and hc_st > 0:
+        if build_hcal(store, g3, epoch_meta.first_run, rlim, zlim) is not None:
+            stats.subsystems_built.append("HC")
+
+    # 14. Muon Chambers (MU: barrel MUB1/2, middle-angle MUM1/2, endcap MUC1/2)
+    if "MU" in sel_set and mu_st > 0:
+        if build_muon(
+            store, g3, epoch_meta.first_run, rlim, zlim, alrmax=DEFAULT_ALRMAX_CM, alzmax=DEFAULT_ALZMAX_CM
+        ):
+            stats.subsystems_built.append("MU")
 
     # 7. Export to canonical LEPacy SQLite with ALEPH 1.5 T solenoid field
     # Solenoid radius from COG1 row 2 (264.7 cm = 2647 mm) and half-length ~ 317.5 cm
