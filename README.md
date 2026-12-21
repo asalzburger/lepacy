@@ -8,7 +8,7 @@
   delphi/tools/cargo2db  ──┐
   aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
   opal/tools/gopal2db    ──┤
-  l3/tools/geant32db     ──┘
+  l3/tools/l3geo2db      ──┘
 ```
 
 ## Repository Layout
@@ -17,7 +17,7 @@
 - `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`, `delphi/tests/`)
 - `aleph/` — ALEPH detector revival (`aleph/tools/galeph2db`, `aleph/compact/ALEPH.xml`, `aleph/tests/`)
 - `opal/` — OPAL detector revival (`opal/tools/gopal2db`, `opal/compact/OPAL.xml`, `opal/tests/`)
-- `l3/` — L3 detector revival (planned)
+- `l3/` — L3 detector revival (`l3/tools/l3geo2db`, `l3/compact/L3.xml`, `l3/tests/`)
 
 ---
 
@@ -58,7 +58,7 @@ cmake --install build
 
 ### 3. Activate the LEPacy DD4hep runtime
 
-Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `LEPACY_OPAL_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
+Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `LEPACY_OPAL_COMPACT`, `LEPACY_L3_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
 
 ```bash
 # From the build tree:
@@ -191,6 +191,36 @@ OPAL_SQLITE_DB=/tmp/opal_fullg142.sqlite \
 ddsim --compactFile "$LEPACY_OPAL_COMPACT" \
   --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
   --numberOfEvents 20 --outputFile /tmp/opal_sim.edm4hep.root
+```
+
+### 8. Convert and simulate L3 (CERN EOS DBL3/RZ `db/99` or offline `--mode parametric`)
+
+```bash
+# 1. Build L3 1999 LEP2 geometry from CERN EOS DBL3/ZEBRA RZ (or use --mode parametric --epoch lep2 offline)
+python3 -m l3geo2db build \
+  --dbl3-dir /Users/salzburg/eos/experiment/l3/castor2015/db/99 \
+  -o /tmp/l3_1999.sqlite \
+  --validate
+
+# 2. Verify DD4hep geometry, 0.50 T solenoid, and 0 overlaps
+lepacy_dd4hep_check \
+  --db /tmp/l3_1999.sqlite \
+  --experiment l3 \
+  --tag l3_1999 \
+  --expect-bz 0.5 \
+  --check-overlaps
+
+# 3. Validate compact XML via geoPluginRun
+L3_SQLITE_DB=/tmp/l3_1999.sqlite \
+geoPluginRun -input "$LEPACY_L3_COMPACT" \
+  -plugin DD4hep_DetectorCheck -geometry -structure
+
+# 4. Run full Geant4 simulation via ddsim (11 per-subdetector EDM4hep hit collections)
+# Note: on macOS with SIP, invoke via `python3 "$(which ddsim)"` so DYLD_LIBRARY_PATH is preserved.
+L3_SQLITE_DB=/tmp/l3_1999.sqlite \
+ddsim --compactFile "$LEPACY_L3_COMPACT" \
+  --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
+  --numberOfEvents 20 --outputFile /tmp/l3_sim.edm4hep.root
 ```
 
 ---
