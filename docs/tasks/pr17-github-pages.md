@@ -1,6 +1,6 @@
-# Task Artifact: PR #16 — github-pages
+# Task Artifact: PR #17 — github-pages
 
-- **PR:** #16
+- **PR:** #17
 - **Branch:** `lepacy-github-pages`
 - **Date:** 2026-12-21
 - **Detector / Scope:** `lepacy` (`docs/site/`, `.github/workflows/pages.yml`, `README.md`)
@@ -30,7 +30,7 @@
 ## Model Used
 - Gemini 4 Neon (High) (plus Flash browser subagent for live visual verification)
 
-## Tokens Used (PR #16)
+## Tokens Used (PR #17)
 - **Single-PR input tokens:** 98,844 uncached (+ 784,936 cache read = 883,780 total input)
 - **Single-PR output tokens:** 48,345
 - **Breakdown / notes:** Summed across 18 `PLANNER_RESPONSE` steps in `transcript.jsonl` up to provenance generation (excludes final commit/push/PR/deploy steps).
