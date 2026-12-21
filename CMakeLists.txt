@@ -190,5 +190,13 @@ if(LEPACY_BUILD_TESTING)
               --build-dir "${CMAKE_BINARY_DIR}"
               --check-bin "$<TARGET_FILE:lepacy_dd4hep_check>"
     )
+    add_test(
+      NAME lepacy_dd4hep_opal_e2e
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_opal_dd4hep_smoke.py"
+              --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+              --build-dir "${CMAKE_BINARY_DIR}"
+              --check-bin "$<TARGET_FILE:lepacy_dd4hep_check>"
+    )
   endif()
 endif()
