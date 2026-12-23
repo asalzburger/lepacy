@@ -13,10 +13,10 @@ Auditing the locally mounted CVMFS/EOS archives and Spack environment yields a c
 
 | Detector | Geant4 / DD4hep Target (`B = 0`) | Legacy Geant3 / Reference Baseline (`B = 0`) | Execution Host |
 |---|---|---|---|
-| **OPAL** *(Pilot #1)* | `opal/compact/OPAL.xml` (`17` readouts) | **Authentic GOPAL GEANT 3.21** — `/cvmfs/opal.cern.ch/db/fullg142.fxinit` loaded directly via `GOPEN`/`GGET('INIT')` in native Apple Silicon CERNLIB `libgeant321.a` (`/cvmfs/delphi.cern.ch/releases/darwin-15-arm64/v16082025/cern/pro/lib/libgeant321.a`) | Native macOS `arm64` (zero Docker!) |
-| **DELPHI** | `delphi/compact/DELPHI.xml` (`20` readouts) | **Dual baseline:** (1) Native Apple Silicon **DELSIM** (`simrun36` at `/cvmfs/delphi.cern.ch/.../simana/va0u/bin/simrun36`, bespoke Fortran engine) + (2) Shared SQLite → native `libgeant321.a` GEANT 3.21 cross-check | Native macOS `arm64` |
-| **ALEPH** | `aleph/compact/ALEPH.xml` (`8` readouts) | **Authentic GALEPH GEANT 3.21** (`gal309.3` at `/cvmfs/aleph.cern.ch/i386_redhat42/gal/gal309.3` in 32-bit x86 container to run or export `GSAVE('INIT')` → native Apple Silicon `libgeant321.a`) | Docker `linux/386` → Native `arm64` |
-| **L3** | `l3/compact/L3.xml` (`11` readouts) | Shared **SQLite → native `libgeant321.a`** GEANT 3.21 driver on live EOS `l3_1999.sqlite` + published **L3 NIM A 289/340** material-budget reference curves *(no `SIL3` binary on EOS)* | Native macOS `arm64` |
+| **OPAL** *(Pilot #1)* | `experiments/opal/compact/OPAL.xml` (`17` readouts) | **Authentic GOPAL GEANT 3.21** — `/cvmfs/opal.cern.ch/db/fullg142.fxinit` loaded directly via `GOPEN`/`GGET('INIT')` in native Apple Silicon CERNLIB `libgeant321.a` (`/cvmfs/delphi.cern.ch/releases/darwin-15-arm64/v16082025/cern/pro/lib/libgeant321.a`) | Native macOS `arm64` (zero Docker!) |
+| **DELPHI** | `experiments/delphi/compact/DELPHI.xml` (`20` readouts) | **Dual baseline:** (1) Native Apple Silicon **DELSIM** (`simrun36` at `/cvmfs/delphi.cern.ch/.../simana/va0u/bin/simrun36`, bespoke Fortran engine) + (2) Shared SQLite → native `libgeant321.a` GEANT 3.21 cross-check | Native macOS `arm64` |
+| **ALEPH** | `experiments/aleph/compact/ALEPH.xml` (`8` readouts) | **Authentic GALEPH GEANT 3.21** (`gal309.3` at `/cvmfs/aleph.cern.ch/i386_redhat42/gal/gal309.3` in 32-bit x86 container to run or export `GSAVE('INIT')` → native Apple Silicon `libgeant321.a`) | Docker `linux/386` → Native `arm64` |
+| **L3** | `experiments/l3/compact/L3.xml` (`11` readouts) | Shared **SQLite → native `libgeant321.a`** GEANT 3.21 driver on live EOS `l3_1999.sqlite` + published **L3 NIM A 289/340** material-budget reference curves *(no `SIL3` binary on EOS)* | Native macOS `arm64` |
 
 *(Zero modifications to production compact XMLs: `B = 0` is enforced strictly at runtime via a DDG4 / `ddsim` steering override on the G4 side and `IFIELD = 0` / zeroed field card on the G3/DELSIM side.)*
 

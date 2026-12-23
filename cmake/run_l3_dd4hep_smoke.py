@@ -28,7 +28,7 @@ def main() -> int:
 
     for extra in (
         args.source_dir / "common" / "python",
-        args.source_dir / "l3" / "tools",
+        args.source_dir / "experiments" / "l3" / "tools",
     ):
         if str(extra) not in sys.path:
             sys.path.insert(0, str(extra))
@@ -59,7 +59,7 @@ def main() -> int:
     # 3. Source thislepacy.sh and validate compact XML via geoPluginRun (if available)
     if shutil.which("geoPluginRun"):
         setup_sh = args.build_dir / "thislepacy.sh"
-        compact_xml = args.source_dir / "l3" / "compact" / "L3.xml"
+        compact_xml = args.source_dir / "experiments" / "l3" / "compact" / "L3.xml"
         shell_cmd = (
             f'source "{setup_sh}" && '
             f'L3_SQLITE_DB="{db_path}" '

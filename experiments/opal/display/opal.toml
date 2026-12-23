@@ -1,0 +1,182 @@
+# OPAL — LEPacy Nodehammer 3D display style (classic LEP poster palette)
+# Applicable to all OPAL historical SQLite epochs (tuned on 1994 LEP1 fullg133).
+#
+# Subsystems:
+#   BP      - Beam pipe (silver-white)
+#   SI      - Silicon Microvertex Detector Phase III (bright magenta-violet)
+#   CV / CZ - Central Vertex & Z-Chambers (deep violet-purple)
+#   CJ      - Central Jet Chamber (iconic vivid crimson red)
+#   CO      - Solenoid Coil & Pressure Vessel (dark charcoal-slate)
+#   TB / PB / PE - Time-of-Flight & Presamplers (bright aqua-teal)
+#   EB / EE - Barrel & Endcap Lead-Glass ECAL (turquoise-teal)
+#   HB / HE / HP - Barrel, Endcap & Pole-Tip Hadron Calorimeter (bright canary yellow)
+#   MB      - Barrel Muon Chambers (medium steel-cobalt blue)
+#   ME      - Endcap Muon Walls (vivid mint / seafoam turquoise-green)
+#   FD / SW - Forward Detector & Silicon-Tungsten Luminometer (warm gold-olive)
+#   OPAL    - Structural supports / cryostat / endcap frames (charcoal grey)
+
+hoist_orphans = true
+deduplicate_shapes = true
+
+# ── Materials ────────────────────────────────────────────────────────────────
+
+[materials.beampipe]
+base_color = "#D8DCE2"
+metallic = 0.70
+roughness = 0.28
+double_sided = true
+
+[materials.silicon]
+base_color = "#B252CA"
+metallic = 0.25
+roughness = 0.30
+double_sided = true
+
+[materials.inner_tracker]
+base_color = "#7B48AA"
+metallic = 0.18
+roughness = 0.38
+double_sided = true
+
+[materials.jet_chamber]
+base_color = "#DC3430"
+metallic = 0.15
+roughness = 0.40
+double_sided = true
+
+[materials.scintillator]
+base_color = "#4AC8BE"
+metallic = 0.15
+roughness = 0.36
+double_sided = true
+
+[materials.ecal]
+base_color = "#30A69E"
+metallic = 0.18
+roughness = 0.36
+double_sided = true
+
+[materials.coil]
+base_color = "#545C66"
+metallic = 0.50
+roughness = 0.36
+double_sided = true
+
+[materials.hcal]
+base_color = "#E8D632"
+metallic = 0.15
+roughness = 0.40
+double_sided = true
+
+[materials.muon_barrel]
+base_color = "#4C84C8"
+metallic = 0.22
+roughness = 0.40
+double_sided = true
+
+[materials.muon_endcap]
+base_color = "#46B892"
+metallic = 0.15
+roughness = 0.42
+double_sided = true
+
+[materials.lumi]
+base_color = "#DEC638"
+metallic = 0.20
+roughness = 0.38
+double_sided = true
+
+[materials.structure]
+base_color = "#5C646E"
+metallic = 0.45
+roughness = 0.40
+double_sided = true
+
+# ── Selection ────────────────────────────────────────────────────────────────
+
+[[selection_rules]]
+drop_if = 'true'
+
+# Keep solid leaf volumes and active/sensitive gas leaves
+[[selection_rules]]
+keep_if = [
+  'is_leaf && tag.material_state == "solid"',
+  'is_leaf && tag.sensitive == "true"',
+  'tag.subsystem == "ME" && is_leaf',
+]
+
+# Drop air/vacuum/world envelopes and assemblies
+[[selection_rules]]
+drop_if = [
+  'tag.shape_type == "assembly"',
+  'path == "/OPAL"',
+  'material == "AIR" || material == "VACUUM" || material == "EE Air" || material == "AIR_m64"',
+]
+
+# ── Geometry & Shading Rules ─────────────────────────────────────────────────
+
+[[rules]]
+match = 'path == "/OPAL" || tag.shape_type == "assembly"'
+[rules.tessellation]
+skip_geometry = true
+
+[[rules]]
+match = 'tag.subsystem == "BP"'
+material = "beampipe"
+
+[[rules]]
+match = 'tag.subsystem == "SI"'
+material = "silicon"
+
+[[rules]]
+match = 'tag.subsystem == "CV" || tag.subsystem == "CZ"'
+material = "inner_tracker"
+
+[[rules]]
+match = 'tag.subsystem == "CJ"'
+material = "jet_chamber"
+
+[[rules]]
+match = 'tag.subsystem == "TB" || tag.subsystem == "PB" || tag.subsystem == "PE"'
+material = "scintillator"
+
+[[rules]]
+match = 'tag.subsystem == "EB" || tag.subsystem == "EE"'
+material = "ecal"
+
+[[rules]]
+match = 'tag.subsystem == "CO"'
+material = "coil"
+[rules.tessellation]
+max_segments_circle = 48
+
+[[rules]]
+match = 'tag.subsystem == "HB" || tag.subsystem == "HE" || tag.subsystem == "HP"'
+material = "hcal"
+
+[[rules]]
+match = 'tag.subsystem == "MB"'
+material = "muon_barrel"
+
+[[rules]]
+match = 'tag.subsystem == "ME"'
+material = "muon_endcap"
+
+[[rules]]
+match = 'tag.subsystem == "FD" || tag.subsystem == "SW"'
+material = "lumi"
+
+[[rules]]
+match = 'tag.subsystem == "OPAL"'
+material = "structure"
+
+# ── Defaults ─────────────────────────────────────────────────────────────────
+
+[defaults.tessellation]
+max_segments_circle = 32
+shading = "smooth"
+smooth_angle = 30
+fallback = "skip"
+
+[defaults.extras]
+visible = true

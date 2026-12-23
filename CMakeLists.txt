@@ -47,16 +47,21 @@ if(LEPACY_BUILD_DD4HEP)
 endif()
 
 foreach(_det IN ITEMS delphi aleph opal l3)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/CMakeLists.txt")
-    add_subdirectory("${_det}")
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/CMakeLists.txt")
+    add_subdirectory("experiments/${_det}")
   endif()
 endforeach()
 
 # ---------------------------------------------------------------------------
-# Install shared schema, Python packages/tools, and detector compact XMLs
+# Install shared schema, Python packages/tools, display tools, and experiment assets
 # ---------------------------------------------------------------------------
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/common/schema"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/common"
+)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/common/display"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/common"
+  PATTERN "__pycache__" EXCLUDE
+  PATTERN "*.pyc" EXCLUDE
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/common/python/"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/python"
@@ -65,14 +70,19 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/common/python/"
 )
 
 foreach(_det IN ITEMS delphi aleph opal l3)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/compact")
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/compact"
-      DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/${_det}"
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/compact")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/compact"
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/experiments/${_det}"
     )
   endif()
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/tools")
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/tools"
-      DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/${_det}"
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/display")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/display"
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/experiments/${_det}"
+    )
+  endif()
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/tools")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/tools"
+      DESTINATION "${CMAKE_INSTALL_DATADIR}/LEPacy/experiments/${_det}"
       PATTERN "__pycache__" EXCLUDE
       PATTERN "*.pyc" EXCLUDE
     )
@@ -162,13 +172,13 @@ if(LEPACY_BUILD_TESTING)
   )
 
   foreach(_det IN ITEMS delphi aleph opal l3)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/tests")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/tests")
       add_test(
         NAME "lepacy_python_${_det}"
-        COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/${_det}/tests" -v
+        COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/tests" -v
       )
       set_tests_properties("lepacy_python_${_det}" PROPERTIES
-        ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/common/python:${CMAKE_CURRENT_SOURCE_DIR}/${_det}/tools"
+        ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/common/python:${CMAKE_CURRENT_SOURCE_DIR}/experiments/${_det}/tools"
       )
     endif()
   endforeach()

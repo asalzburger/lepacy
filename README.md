@@ -5,19 +5,23 @@
 - **Web Console (GitHub Pages):** [asalzburger.github.io/lepacy](https://asalzburger.github.io/lepacy/) — late-1980s style 4-panel LEP event display console (`docs/site/`)
 
 ```text
-  delphi/tools/cargo2db  ──┐
-  aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/ (DD4hep/Geant4)
-  opal/tools/gopal2db    ──┤
-  l3/tools/l3geo2db      ──┘
+  experiments/delphi/tools/cargo2db  ──┐                                       ┌──► common/dd4hep/ (DD4hep/Geant4)
+  experiments/aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema) ─┤
+  experiments/opal/tools/gopal2db    ──┤                                       └──► common/display/ + extern/nodehammer (3D displays)
+  experiments/l3/tools/l3geo2db      ──┘
 ```
 
 ## Repository Layout
 
-- `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), zero-dependency Python API/validator (`lepacy_db`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`)
-- `delphi/` — DELPHI detector revival (`delphi/tools/cargo2db`, `delphi/compact/DELPHI.xml`, `delphi/tests/`)
-- `aleph/` — ALEPH detector revival (`aleph/tools/galeph2db`, `aleph/compact/ALEPH.xml`, `aleph/tests/`)
-- `opal/` — OPAL detector revival (`opal/tools/gopal2db`, `opal/compact/OPAL.xml`, `opal/tests/`)
-- `l3/` — L3 detector revival (`l3/tools/l3geo2db`, `l3/compact/L3.xml`, `l3/tests/`)
+- `common/` — Shared canonical SQLite geometry schema (`common/schema/lepacy_db.sql`), zero-dependency Python APIs (`lepacy_db`, `lepacy_display`), Nodehammer display helpers (`common/display/`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`)
+- `experiments/` — Detector revivals, compact XMLs, converters, unit tests, and Nodehammer display styles:
+  - `experiments/aleph/` — ALEPH (`tools/galeph2db`, `compact/ALEPH.xml`, `display/aleph.toml`, `tests/`)
+  - `experiments/delphi/` — DELPHI (`tools/cargo2db`, `compact/DELPHI.xml`, `display/delphi.toml`, `tests/`)
+  - `experiments/l3/` — L3 (`tools/l3geo2db`, `compact/L3.xml`, `display/l3.toml`, `tests/`)
+  - `experiments/opal/` — OPAL (`tools/gopal2db`, `compact/OPAL.xml`, `display/opal.toml`, `tests/`)
+- `validation/` — Field-free (`B = 0`) Geant3 vs Geant4 material-budget and hit-position validation campaign (`validation/PLAN.md`)
+- `extern/` — External git submodules:
+  - `extern/nodehammer/` — Upstream [`paulgessinger/nodehammer`](https://github.com/paulgessinger/nodehammer) 3D detector geometry viewer (`main`)
 
 ---
 
@@ -25,13 +29,17 @@
 
 ### Prerequisites
 - **C++ / DD4hep stack:** CMake ≥ 3.18, C++17 compiler, DD4hep (`DDCore`), ROOT (`TGeo`), SQLite3, `nlohmann_json`, Python ≥ 3.11 (e.g. Key4hep on Linux or a Spack DD4hep environment on macOS).
-- **Optional (for full real DELPHI geometry):** `/cvmfs/delphi.cern.ch` mounted. Without CVMFS, all unit tests and DD4hep smoke tests still run out-of-the-box using the bundled fixtures in `delphi/tests/fixtures/`.
+- **Optional (for interactive 3D displays):** Conan + C++23 compiler + `just` to build `extern/nodehammer` (see [`common/display/README.md`](common/display/README.md)).
+- **Optional (for full real DELPHI geometry):** `/cvmfs/delphi.cern.ch` mounted. Without CVMFS, all unit tests and DD4hep smoke tests still run out-of-the-box using the bundled fixtures in `experiments/delphi/tests/fixtures/`.
 
 ### 1. Clone and activate your DD4hep environment
 
 ```bash
-git clone git@github.com:asalzburger/lepacy.git
+git clone --recurse-submodules git@github.com:asalzburger/lepacy.git
 cd lepacy
+
+# If already cloned without submodules:
+# git submodule update --init --recursive
 
 # Example A: Key4hep on Linux (CVMFS)
 source /cvmfs/sw.hsf.org/key4hep/setup.sh
@@ -58,7 +66,7 @@ cmake --install build
 
 ### 3. Activate the LEPacy DD4hep runtime
 
-Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_DELPHI_COMPACT`, `LEPACY_ALEPH_COMPACT`, `LEPACY_OPAL_COMPACT`, `LEPACY_L3_COMPACT`, `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
+Source `thislepacy.sh` (works in both `bash` and `zsh`) from either the build tree or the installed prefix. It sets `LEPACY_ROOT`, `LEPACY_COMPACT_DIR`, `LEPACY_EXPERIMENTS_DIR`, `LEPACY_{DELPHI,ALEPH,OPAL,L3}_COMPACT`, `LEPACY_{DELPHI,ALEPH,OPAL,L3}_DISPLAY_STYLE`, `NODEHAMMER_BIN` (when `extern/nodehammer` is built), `PATH`, `PYTHONPATH`, `ROOT_INCLUDE_PATH`, `CMAKE_PREFIX_PATH`, and preserves `DD4hepINSTALL` alongside LEPacy's plugin `.components` directory in `DD4HEP_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` (macOS), and `LD_LIBRARY_PATH` (Linux):
 
 ```bash
 # From the build tree:
@@ -85,8 +93,8 @@ python3 -m cargo2db convert \
 
 ```bash
 python3 -m cargo2db convert \
-  delphi/tests/fixtures/mini_delphi.asc \
-  delphi/tests/fixtures/mini_delphi_update.asc \
+  experiments/delphi/tests/fixtures/mini_delphi.asc \
+  experiments/delphi/tests/fixtures/mini_delphi_update.asc \
   -o /tmp/delphi_va0u.sqlite \
   --tag va0u_99 \
   --validate
@@ -222,6 +230,26 @@ ddsim --compactFile "$LEPACY_L3_COMPACT" \
   --enableGun --gun.particle mu- --gun.energy "45*GeV" --gun.distribution uniform \
   --numberOfEvents 20 --outputFile /tmp/l3_sim.edm4hep.root
 ```
+
+### 9. Interactive 3D Detector Displays with Nodehammer (`extern/nodehammer`)
+
+Every experiment ships a classic LEP poster style under `experiments/<exp>/display/<exp>.toml`, paired with the shared `lepacy_display` converter (`common/python/lepacy_display/` + `common/display/README.md`) and the `extern/nodehammer` submodule:
+
+```bash
+# 1. Build extern/nodehammer once (requires Conan + C++23 + just)
+(cd extern/nodehammer && just deps && just configure && just build-nodehammer)
+
+# 2. Re-source thislepacy.sh so nodehammer and style variables are on PATH/env
+source build/thislepacy.sh
+
+# 3. Convert any LEPacy SQLite DB and pack a styled .nhproj archive
+python3 -m lepacy_display pack /tmp/delphi_va0u.sqlite -o /tmp/delphi.nhproj
+
+# 4. Open interactively with a 90-degree cutaway (or drop the .nhproj into the web viewer)
+nodehammer viewer open /tmp/delphi.nhproj --angle-cut --cut-start 0 --cut-end 90
+```
+
+See [`common/display/README.md`](common/display/README.md) for all four palettes and advanced CLI options.
 
 ---
 

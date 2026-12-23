@@ -5,10 +5,10 @@ Shared canonical geometry database schema, Python API/validator, and shared C++ 
 ## Architecture
 
 ```text
-  delphi/tools/cargo2db  ──┐
-  aleph/tools/adbs2db    ──┼──► <detector>.sqlite (common/schema/lepacy_db.sql) ──► common/dd4hep/
-  opal/tools/geant32db   ──┤
-  l3/tools/geant32db     ──┘
+  experiments/delphi/tools/cargo2db  ──┐                                       ┌──► common/dd4hep/ (DD4hep/Geant4)
+  experiments/aleph/tools/galeph2db  ──┼──► <detector>.sqlite (common/schema) ─┤
+  experiments/opal/tools/gopal2db    ──┤                                       └──► common/display/ (Nodehammer 3D)
+  experiments/l3/tools/l3geo2db      ──┘
 ```
 
 Each experiment's parser normalizes legacy formats (CARGO/DDAPP, GEANT3 `INIT`/BOS/DAF) into one canonical SQLite representation so downstream DD4hep, Geant4, ACTS, and validation modules are written once and shared across all four LEP detectors.
@@ -60,6 +60,9 @@ where $R$ is an orthogonal $3 \times 3$ matrix ($R^T R = I$). Both DELPHI `REFR`
 PYTHONPATH=common/python python3 -m lepacy_db summary path/to/detector.sqlite
 PYTHONPATH=common/python python3 -m lepacy_db validate path/to/detector.sqlite
 PYTHONPATH=common/python python3 -m lepacy_db dump-json path/to/detector.sqlite --epoch va0u --subsystem "BEA*"
+
+# Convert SQLite geometry into Nodehammer 3D scenes (.nhb.zst) or styled projects (.nhproj):
+PYTHONPATH=common/python python3 -m lepacy_display pack path/to/detector.sqlite -o /tmp/detector.nhproj
 ```
 
 Run tests (zero external dependencies via stdlib `unittest`, or `pytest`):
@@ -91,6 +94,10 @@ cmake --build /tmp/lepacy_dd4hep_build -j 8
 # Via DD4hep compact XML + geoPluginRun:
 DYLD_LIBRARY_PATH=/tmp/lepacy_dd4hep_build:$DYLD_LIBRARY_PATH \
 DELPHI_SQLITE_DB=/tmp/delphi_va0u.sqlite \
-geoPluginRun -input delphi/compact/DELPHI.xml \
+geoPluginRun -input experiments/delphi/compact/DELPHI.xml \
   -plugin DD4hep_DetectorCheck -name DELPHI -geometry -structure
 ```
+
+## Shared Nodehammer Display Tooling (`common/display/` & `common/python/lepacy_display/`)
+
+See [`display/README.md`](display/README.md) for building `extern/nodehammer` and generating styled `.nhb.zst` / `.nhproj` 3D detector displays from any LEPacy SQLite database.

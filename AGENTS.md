@@ -4,13 +4,17 @@ This file defines mandatory workflow, layout, and provenance rules for all contr
 
 ## 1. Repository Layout
 
-- Each LEP detector lives in its own top-level directory:
-  - `aleph/`
-  - `delphi/`
-  - `l3/`
-  - `opal/`
-- Repository-wide governance, shared documentation, and shared tooling live at the repository root (`docs/`, `.github/`, etc.).
-- Detector-specific code, geometry descriptions, scripts, plans, and task artifacts must stay inside their respective `<detector>/` directory.
+- Top-level functional layout:
+  - `common/` — Shared canonical SQLite geometry schema, Python packages (`lepacy_db`, `lepacy_display`), display tools (`common/display/`), and shared C++17 DD4hep builder plugin (`common/dd4hep/`).
+  - `experiments/` — One directory per LEP detector:
+    - `experiments/aleph/`
+    - `experiments/delphi/`
+    - `experiments/l3/`
+    - `experiments/opal/`
+  - `validation/` — Cross-experiment Geant3 vs Geant4 material and hit-position validation campaign.
+  - `extern/` — External git submodules (including `extern/nodehammer/` for interactive 3D detector displays).
+- Repository-wide governance, shared documentation, CMake helpers, and CI live at the repository root (`docs/`, `cmake/`, `.github/`, etc.).
+- Detector-specific code, geometry descriptions, Nodehammer display styles (`display/<detector>.toml`), scripts, plans, and task artifacts must stay inside their respective `experiments/<detector>/` directory.
 
 ## 2. Branching & Pull Request Workflow
 
@@ -27,7 +31,7 @@ This file defines mandatory workflow, layout, and provenance rules for all contr
 Every task/PR **must** include a small Markdown artifact committed with the PR, named with its Pull Request number so single-PR token usage can be located and audited directly:
 
 - **Naming & Location:**
-  - Detector tasks: `<detector>/tasks/pr<N>-<task>.md` (e.g., `delphi/tasks/pr2-planning.md`, `delphi/tasks/pr3-scaffold.md`).
+  - Detector tasks: `experiments/<detector>/tasks/pr<N>-<task>.md` (e.g., `experiments/delphi/tasks/pr2-planning.md`).
   - Repository-wide tasks: `docs/tasks/pr<N>-<task>.md` (e.g., `docs/tasks/pr1-rules.md`).
   - Determine `<N>` from the next PR number (`gh pr list --state all`) or rename immediately after PR creation if GitHub assigns a different number.
 - **Required fields:**
@@ -51,4 +55,7 @@ Link the task artifact from the Pull Request description using `.github/PULL_REQ
   - Because local ROOT/DD4hep is built headless (`~opengl`, `~ddeve`), prefer `checkGeometry`, `checkOverlaps`, `materialScan`, `geoConverter`, and `actsvg` for local verification and visualization.
 - **DELPHI reference stack & database:**
   - Mounted at `/cvmfs/delphi.cern.ch` (contains `condition-data/DBgeom.dat`, `docs/ddb/`, `releases/darwin-15-arm64/latest/`, and frozen CARGO ASCII snapshots in `simana/<release>/dat/`).
-- **Never commit large binary database files** (e.g., `DBgeom.dat`, `DBcalb.dat`, ROOT event files) into git; read them from CVMFS or store small reproducible excerpts/fixtures for unit tests.
+- **Nodehammer 3D display (`extern/nodehammer`):**
+  - Git submodule tracking upstream `https://github.com/paulgessinger/nodehammer.git` (`main`).
+  - Built standalone with Conan + C++23 (`cd extern/nodehammer && just deps && just configure && just build-nodehammer`); once built, `source build/thislepacy.sh` automatically puts `nodehammer` on `PATH` and exports `NODEHAMMER_BIN` alongside `LEPACY_<DET>_DISPLAY_STYLE`.
+- **Never commit large binary database files or generated display binaries** (e.g., `DBgeom.dat`, `DBcalb.dat`, `.sqlite`, `.nhb.zst`, `.nhproj`, ROOT event files) into git; read databases from CVMFS/EOS, keep display styles as TOML under `experiments/<detector>/display/`, and store small reproducible excerpts/fixtures for unit tests.

@@ -39,15 +39,17 @@ if [ "@LEPACY_SETUP_IS_BUILD_TREE@" = "1" ]; then
   export LEPACY_ROOT="@LEPACY_SETUP_BUILD_DIR@"
   export LEPACY_SOURCE_DIR="@LEPACY_SETUP_SOURCE_DIR@"
   export LEPACY_COMPACT_DIR="${LEPACY_SOURCE_DIR}"
+  export LEPACY_EXPERIMENTS_DIR="${LEPACY_SOURCE_DIR}/experiments"
   _lepacy_libdir="${LEPACY_ROOT}/@LEPACY_SETUP_LIBDIR@"
   _lepacy_bindir="${LEPACY_ROOT}/@LEPACY_SETUP_BINDIR@"
-  _lepacy_pydirs="${LEPACY_SOURCE_DIR}/common/python ${LEPACY_SOURCE_DIR}/delphi/tools ${LEPACY_SOURCE_DIR}/aleph/tools ${LEPACY_SOURCE_DIR}/opal/tools ${LEPACY_SOURCE_DIR}/l3/tools"
+  _lepacy_common_pydir="${LEPACY_SOURCE_DIR}/common/python"
 else
   export LEPACY_ROOT="$(cd "${_lepacy_script_dir}/.." >/dev/null 2>&1 && pwd)"
   export LEPACY_COMPACT_DIR="${LEPACY_ROOT}/@LEPACY_SETUP_DATADIR@/LEPacy"
+  export LEPACY_EXPERIMENTS_DIR="${LEPACY_COMPACT_DIR}/experiments"
   _lepacy_libdir="${LEPACY_ROOT}/@LEPACY_SETUP_LIBDIR@"
   _lepacy_bindir="${LEPACY_ROOT}/@LEPACY_SETUP_BINDIR@"
-  _lepacy_pydirs="${LEPACY_COMPACT_DIR}/python ${LEPACY_COMPACT_DIR}/delphi/tools ${LEPACY_COMPACT_DIR}/aleph/tools ${LEPACY_COMPACT_DIR}/opal/tools ${LEPACY_COMPACT_DIR}/l3/tools"
+  _lepacy_common_pydir="${LEPACY_COMPACT_DIR}/python"
 fi
 
 # Ensure DD4hep's own runtime environment (DD4hepINSTALL, libdir, headers) is preserved
@@ -105,25 +107,61 @@ elif [ -n "${LEPACY_SOURCE_DIR:-}" ] && [ -d "${LEPACY_SOURCE_DIR}/common/dd4hep
   _lepacy_prepend_path ROOT_INCLUDE_PATH "${LEPACY_SOURCE_DIR}/common/dd4hep/include"
 fi
 
-# Python packages (lepacy_db + detector converters)
-for _d in ${_lepacy_pydirs}; do
+# Python packages (lepacy_db, lepacy_display + detector converters; bash & zsh safe)
+for _d in \
+  "${_lepacy_common_pydir}" \
+  "${LEPACY_EXPERIMENTS_DIR}/delphi/tools" \
+  "${LEPACY_EXPERIMENTS_DIR}/aleph/tools" \
+  "${LEPACY_EXPERIMENTS_DIR}/opal/tools" \
+  "${LEPACY_EXPERIMENTS_DIR}/l3/tools"; do
   _lepacy_prepend_path PYTHONPATH "${_d}"
 done
 
 # Detector-specific compact XML convenience paths
-if [ -f "${LEPACY_COMPACT_DIR}/delphi/compact/DELPHI.xml" ]; then
-  export LEPACY_DELPHI_COMPACT="${LEPACY_COMPACT_DIR}/delphi/compact/DELPHI.xml"
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/delphi/compact/DELPHI.xml" ]; then
+  export LEPACY_DELPHI_COMPACT="${LEPACY_EXPERIMENTS_DIR}/delphi/compact/DELPHI.xml"
 fi
-if [ -f "${LEPACY_COMPACT_DIR}/aleph/compact/ALEPH.xml" ]; then
-  export LEPACY_ALEPH_COMPACT="${LEPACY_COMPACT_DIR}/aleph/compact/ALEPH.xml"
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/aleph/compact/ALEPH.xml" ]; then
+  export LEPACY_ALEPH_COMPACT="${LEPACY_EXPERIMENTS_DIR}/aleph/compact/ALEPH.xml"
 fi
-if [ -f "${LEPACY_COMPACT_DIR}/opal/compact/OPAL.xml" ]; then
-  export LEPACY_OPAL_COMPACT="${LEPACY_COMPACT_DIR}/opal/compact/OPAL.xml"
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/opal/compact/OPAL.xml" ]; then
+  export LEPACY_OPAL_COMPACT="${LEPACY_EXPERIMENTS_DIR}/opal/compact/OPAL.xml"
 fi
-if [ -f "${LEPACY_COMPACT_DIR}/l3/compact/L3.xml" ]; then
-  export LEPACY_L3_COMPACT="${LEPACY_COMPACT_DIR}/l3/compact/L3.xml"
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/l3/compact/L3.xml" ]; then
+  export LEPACY_L3_COMPACT="${LEPACY_EXPERIMENTS_DIR}/l3/compact/L3.xml"
 fi
 
-unset _lepacy_script_path _lepacy_script_dir _lepacy_libdir _lepacy_bindir _lepacy_pydirs
-unset _lepacy_dd4hep_root _lepacy_dd4hep_libdir _lib _d
+# Detector-specific Nodehammer 3D display styles
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/delphi/display/delphi.toml" ]; then
+  export LEPACY_DELPHI_DISPLAY_STYLE="${LEPACY_EXPERIMENTS_DIR}/delphi/display/delphi.toml"
+fi
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/aleph/display/aleph.toml" ]; then
+  export LEPACY_ALEPH_DISPLAY_STYLE="${LEPACY_EXPERIMENTS_DIR}/aleph/display/aleph.toml"
+fi
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/opal/display/opal.toml" ]; then
+  export LEPACY_OPAL_DISPLAY_STYLE="${LEPACY_EXPERIMENTS_DIR}/opal/display/opal.toml"
+fi
+if [ -f "${LEPACY_EXPERIMENTS_DIR}/l3/display/l3.toml" ]; then
+  export LEPACY_L3_DISPLAY_STYLE="${LEPACY_EXPERIMENTS_DIR}/l3/display/l3.toml"
+fi
+
+# Expose built extern/nodehammer CLI when present
+if [ -n "${LEPACY_SOURCE_DIR:-}" ]; then
+  for _nh_dir in \
+    "${LEPACY_SOURCE_DIR}/extern/nodehammer/build/RelWithDebInfo" \
+    "${LEPACY_SOURCE_DIR}/extern/nodehammer/build/Release" \
+    "${LEPACY_SOURCE_DIR}/extern/nodehammer/build/Debug" \
+    "${LEPACY_SOURCE_DIR}/extern/nodehammer/build"; do
+    if [ -x "${_nh_dir}/nodehammer" ]; then
+      _lepacy_prepend_path PATH "${_nh_dir}"
+      if [ -z "${NODEHAMMER_BIN:-}" ]; then
+        export NODEHAMMER_BIN="${_nh_dir}/nodehammer"
+      fi
+      break
+    fi
+  done
+fi
+
+unset _lepacy_script_path _lepacy_script_dir _lepacy_libdir _lepacy_bindir _lepacy_common_pydir
+unset _lepacy_dd4hep_root _lepacy_dd4hep_libdir _lib _d _nh_dir
 unset -f _lepacy_prepend_path

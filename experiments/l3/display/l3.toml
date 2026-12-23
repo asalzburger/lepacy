@@ -1,0 +1,194 @@
+# L3 — LEPacy Nodehammer 3D display style (classic LEP poster palette)
+# Applicable to all L3 historical SQLite epochs (tuned on 1994 LEP1 SMD + SLUM).
+#
+# Subsystems:
+#   BP        - Beam pipe (silver-white)
+#   SMD       - Silicon Microvertex Detector (bright cyan-blue)
+#   TEC       - Time Expansion Chamber / Vertex Detector (royal blue)
+#   BGO       - Bismuth Germanate Calorimeter (warm golden-peach)
+#   SCNT      - Scintillation Counters (soft sage-green)
+#   HCAL      - Uranium / Brass Hadron Calorimeter (soft dusty lavender-mauve)
+#   MUFT      - Muon Filter (muted slate-lilac)
+#   STUB      - Central Support Tube (clean light silver-grey)
+#   MUB       - Barrel Muon Detector (fresh mint-seafoam green)
+#   MAGN_YOKE - Barrel Yoke & Crown (warm peach-apricot)
+#   MAGN_COIL - Main Coil (dusty rose-mauve)
+#   MAGN_DOOR - Magnet Doors (emerald-forest green)
+#   LUMI / SLUM - BGO & Silicon Luminosity Monitors (soft peach-orange)
+
+hoist_orphans = true
+deduplicate_shapes = true
+
+# ── Materials ────────────────────────────────────────────────────────────────
+
+[materials.beampipe]
+base_color = "#DCE0E6"
+metallic = 0.70
+roughness = 0.28
+double_sided = true
+
+[materials.silicon]
+base_color = "#3CA8E0"
+metallic = 0.25
+roughness = 0.30
+double_sided = true
+
+[materials.tec]
+base_color = "#4A78C6"
+metallic = 0.18
+roughness = 0.38
+double_sided = true
+
+[materials.bgo]
+base_color = "#ECC878"
+metallic = 0.20
+roughness = 0.32
+double_sided = true
+
+[materials.scintillator]
+base_color = "#7CC078"
+metallic = 0.15
+roughness = 0.38
+double_sided = true
+
+[materials.hcal]
+base_color = "#BAA0B4"
+metallic = 0.18
+roughness = 0.42
+double_sided = true
+
+[materials.muon_filter]
+base_color = "#8E8098"
+metallic = 0.22
+roughness = 0.44
+double_sided = true
+
+[materials.support_tube]
+base_color = "#C8CCD2"
+metallic = 0.55
+roughness = 0.34
+double_sided = true
+
+[materials.muon]
+base_color = "#68BA8A"
+metallic = 0.15
+roughness = 0.40
+double_sided = true
+
+[materials.magnet_yoke]
+base_color = "#E4A484"
+metallic = 0.18
+roughness = 0.45
+double_sided = true
+
+[materials.magnet_coil]
+base_color = "#C88298"
+metallic = 0.22
+roughness = 0.42
+double_sided = true
+
+[materials.magnet_door]
+base_color = "#4CA470"
+metallic = 0.20
+roughness = 0.44
+double_sided = true
+
+[materials.lumi]
+base_color = "#E49A64"
+metallic = 0.20
+roughness = 0.38
+double_sided = true
+
+# ── Selection ────────────────────────────────────────────────────────────────
+
+[[selection_rules]]
+drop_if = 'true'
+
+# Keep solid leaves and active gas leaves (TEC, MUB, MUFT)
+[[selection_rules]]
+keep_if = [
+  'is_leaf && tag.material_state == "solid"',
+  'is_leaf && tag.sensitive == "true"',
+  'tag.subsystem == "MUB" && is_leaf',
+  'tag.subsystem == "TEC" && is_leaf',
+]
+
+# Drop hall envelope, assemblies, and plain air/vacuum
+[[selection_rules]]
+drop_if = [
+  'tag.shape_type == "assembly"',
+  'tag.subsystem == "HALL"',
+  'material == "L3_Air" || material == "L3_Vacuum"',
+]
+
+# ── Geometry & Shading Rules ─────────────────────────────────────────────────
+
+[[rules]]
+match = 'path == "/L3_HALL_0" || tag.shape_type == "assembly"'
+[rules.tessellation]
+skip_geometry = true
+
+[[rules]]
+match = 'tag.subsystem == "BP"'
+material = "beampipe"
+
+[[rules]]
+match = 'tag.subsystem == "SMD"'
+material = "silicon"
+
+[[rules]]
+match = 'tag.subsystem == "TEC"'
+material = "tec"
+
+[[rules]]
+match = 'tag.subsystem == "BGO"'
+material = "bgo"
+
+[[rules]]
+match = 'tag.subsystem == "SCNT"'
+material = "scintillator"
+
+[[rules]]
+match = 'tag.subsystem == "HCAL"'
+material = "hcal"
+
+[[rules]]
+match = 'tag.subsystem == "MUFT"'
+material = "muon_filter"
+
+[[rules]]
+match = 'tag.subsystem == "STUB"'
+material = "support_tube"
+[rules.tessellation]
+max_segments_circle = 48
+
+[[rules]]
+match = 'tag.subsystem == "MUB"'
+material = "muon"
+
+[[rules]]
+match = 'tag.subsystem == "MAGN"'
+material = "magnet_yoke"
+
+[[rules]]
+match = 'name ~= "MAGN_COIL*"'
+material = "magnet_coil"
+
+[[rules]]
+match = 'name ~= "MAGN_DOOR*"'
+material = "magnet_door"
+
+[[rules]]
+match = 'tag.subsystem == "LUMI" || tag.subsystem == "SLUM"'
+material = "lumi"
+
+# ── Defaults ─────────────────────────────────────────────────────────────────
+
+[defaults.tessellation]
+max_segments_circle = 32
+shading = "smooth"
+smooth_angle = 30
+fallback = "skip"
+
+[defaults.extras]
+visible = true
