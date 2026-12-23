@@ -1,0 +1,172 @@
+name: DD4hep Build & Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Force rebuild of the GHCR DD4hep CI container image"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: dd4hep-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  prepare-image:
+    name: Prepare DD4hep CI container
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.select.outputs.image }}
+      reused: ${{ steps.check.outputs.exists }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute content-hashed GHCR image tag
+        id: meta
+        env:
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          IMAGE="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')/dd4hep-ci"
+          HASH="$(sha256sum docker/dd4hep-ci.Dockerfile | awk '{print substr($1, 1, 12)}')"
+          TAG="sha-${HASH}"
+          FULL_IMAGE="${IMAGE}:${TAG}"
+
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "full_image=${FULL_IMAGE}" >> "$GITHUB_OUTPUT"
+
+          if [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            {
+              echo "tags<<EOF"
+              echo "${FULL_IMAGE}"
+              echo "${IMAGE}:latest"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=${FULL_IMAGE}" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ] || [ "${PR_HEAD_REPO}" = "${GITHUB_REPOSITORY}" ]; then
+            echo "can_push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "can_push=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether hashed image already exists in GHCR
+        id: check
+        env:
+          FULL_IMAGE: ${{ steps.meta.outputs.full_image }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild == true }}
+        run: |
+          if [ "${FORCE_REBUILD}" != "true" ] && docker manifest inspect "${FULL_IMAGE}" >/dev/null 2>&1; then
+            echo "Reusing existing GHCR image: ${FULL_IMAGE}"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Need to build image: ${FULL_IMAGE}"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.check.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push minimal DD4hep CI image
+        if: steps.check.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dd4hep-ci.Dockerfile
+          push: ${{ steps.meta.outputs.can_push == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Update :latest alias on main when reusing cached image
+        if: >-
+          steps.check.outputs.exists == 'true' &&
+          steps.meta.outputs.can_push == 'true' &&
+          github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          FULL_IMAGE: ${{ steps.meta.outputs.full_image }}
+        run: |
+          docker buildx imagetools create -t "${IMAGE}:latest" "${FULL_IMAGE}"
+
+      - name: Select container image for test job
+        id: select
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          FULL_IMAGE: ${{ steps.meta.outputs.full_image }}
+          EXISTS: ${{ steps.check.outputs.exists }}
+          CAN_PUSH: ${{ steps.meta.outputs.can_push }}
+        run: |
+          if [ "${EXISTS}" = "true" ] || [ "${CAN_PUSH}" = "true" ]; then
+            echo "image=${FULL_IMAGE}" >> "$GITHUB_OUTPUT"
+          else
+            # Fork PR modified the Dockerfile (verified above via build without push);
+            # fall back to :latest for the downstream test container.
+            echo "image=${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+          fi
+
+  dd4hep-test:
+    name: Build & CTest (Ubuntu 24.04 + DD4hep)
+    needs: prepare-image
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.prepare-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure and build LEPacy (with DD4hep)
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/install" \
+            -DLEPACY_BUILD_DD4HEP=ON \
+            -DLEPACY_BUILD_TESTING=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Run CTest suite (Python + 4 DD4hep E2E smoke tests)
+        run: |
+          ctest --test-dir build --output-on-failure --verbose
+
+      - name: Install LEPacy and verify relocatable thislepacy.sh
+        run: |
+          cmake --install build
+          env -i HOME="$HOME" ROOTSYS=/opt/root \
+            PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            bash -c '
+              set -euo pipefail
+              source install/bin/thislepacy.sh
+              python3 -m lepacy_db summary build/Testing/mini_delphi_smoke.sqlite
+              lepacy_dd4hep_check \
+                --db build/Testing/mini_delphi_smoke.sqlite \
+                --experiment delphi \
+                --tag va0u_99 \
+                --expect-bz 1.23
+              DELPHI_SQLITE_DB=build/Testing/mini_delphi_smoke.sqlite \
+              geoPluginRun -input "$LEPACY_DELPHI_COMPACT" \
+                -plugin DD4hep_DetectorCheck -geometry -structure
+            '
