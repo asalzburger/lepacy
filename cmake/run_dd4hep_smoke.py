@@ -27,10 +27,13 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     db_path = out_dir / "mini_delphi_smoke.sqlite"
 
-    fixtures = args.source_dir / "delphi" / "tests" / "fixtures"
+    fixtures = args.source_dir / "experiments" / "delphi" / "tests" / "fixtures"
     py_env = os.environ.copy()
     py_env["PYTHONPATH"] = os.pathsep.join(
-        [str(args.source_dir / "common" / "python"), str(args.source_dir / "delphi" / "tools")]
+        [
+            str(args.source_dir / "common" / "python"),
+            str(args.source_dir / "experiments" / "delphi" / "tools"),
+        ]
         + ([py_env["PYTHONPATH"]] if py_env.get("PYTHONPATH") else [])
     )
 
@@ -70,7 +73,7 @@ def main() -> int:
     # 3. Source thislepacy.sh and validate compact XML via geoPluginRun (if available)
     if shutil.which("geoPluginRun"):
         setup_sh = args.build_dir / "thislepacy.sh"
-        compact_xml = args.source_dir / "delphi" / "compact" / "DELPHI.xml"
+        compact_xml = args.source_dir / "experiments" / "delphi" / "compact" / "DELPHI.xml"
         shell_cmd = (
             f'source "{setup_sh}" && '
             f'DELPHI_SQLITE_DB="{db_path}" '

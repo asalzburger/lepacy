@@ -1,0 +1,4 @@
+[submodule "extern/nodehammer"]
+	path = extern/nodehammer
+	url = https://github.com/paulgessinger/nodehammer.git
+	branch = main

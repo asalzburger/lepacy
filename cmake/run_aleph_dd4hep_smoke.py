@@ -28,8 +28,8 @@ def main() -> int:
 
     for extra in (
         args.source_dir / "common" / "python",
-        args.source_dir / "aleph" / "tools",
-        args.source_dir / "aleph" / "tests",
+        args.source_dir / "experiments" / "aleph" / "tools",
+        args.source_dir / "experiments" / "aleph" / "tests",
     ):
         if str(extra) not in sys.path:
             sys.path.insert(0, str(extra))
@@ -67,7 +67,7 @@ def main() -> int:
     # 3. Source thislepacy.sh and validate compact XML via geoPluginRun (if available)
     if shutil.which("geoPluginRun"):
         setup_sh = args.build_dir / "thislepacy.sh"
-        compact_xml = args.source_dir / "aleph" / "compact" / "ALEPH.xml"
+        compact_xml = args.source_dir / "experiments" / "aleph" / "compact" / "ALEPH.xml"
         shell_cmd = (
             f'source "{setup_sh}" && '
             f'ALEPH_SQLITE_DB="{db_path}" '

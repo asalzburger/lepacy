@@ -4,18 +4,26 @@ Welcome to **LEPacy** (*LEP + Legacy*) — reviving the LEP detectors (ALEPH, DE
 
 ## Repository Structure
 
-Each LEP experiment lives in its own top-level directory:
+LEPacy uses a four-pillar top-level layout (`common/`, `experiments/`, `validation/`, `extern/`):
 
 ```text
 lepacy/
 ├── AGENTS.md                        # Agent-readable copy of project rules & env notes
 ├── CONTRIBUTING.md                  # Contributor workflow & PR guidelines
-├── docs/
-│   └── tasks/                       # Provenance artifacts for repository-wide PRs
-├── aleph/                           # ALEPH detector description & tasks
-├── delphi/                          # DELPHI detector description & tasks
-├── l3/                              # L3 detector description & tasks (when started)
-└── opal/                            # OPAL detector description & tasks
+├── CMakeLists.txt                   # Top-level CMake build, install & CTest entry point
+├── cmake/                           # Runtime setup script (thislepacy.sh) & smoke tests
+├── common/                          # Shared SQLite schema, lepacy_db, lepacy_display, C++ DD4hep builder
+├── experiments/
+│   ├── aleph/                       # ALEPH detector description, display style & tasks
+│   ├── delphi/                      # DELPHI detector description, display style & tasks
+│   ├── l3/                          # L3 detector description, display style & tasks
+│   └── opal/                        # OPAL detector description, display style & tasks
+├── validation/                      # Geant3 vs Geant4 validation campaign
+├── extern/
+│   └── nodehammer/                  # Git submodule: upstream Nodehammer 3D geometry viewer
+└── docs/
+    ├── site/                        # GitHub Pages 4-panel LEP event display console
+    └── tasks/                       # Provenance artifacts for repository-wide PRs
 ```
 
 ## Branching & Pull Requests
@@ -30,7 +38,7 @@ lepacy/
 
 Every PR must include a lightweight provenance record committed to the repository, named `pr<N>-<task>.md` so single-PR token usage and history can be found directly by PR number:
 
-- **Path:** `<detector>/tasks/pr<N>-<task>.md` (e.g., `delphi/tasks/pr2-planning.md`) or `docs/tasks/pr<N>-<task>.md` for repository-wide PRs (e.g., `docs/tasks/pr1-rules.md`).
+- **Path:** `experiments/<detector>/tasks/pr<N>-<task>.md` (e.g., `experiments/delphi/tasks/pr2-planning.md`) or `docs/tasks/pr<N>-<task>.md` for repository-wide PRs (e.g., `docs/tasks/pr1-rules.md`).
 - **Required sections:**
   - **Task:** User prompt(s) (including follow-up review requests on the PR) and summary of conversation/decisions.
   - **Model used:** Human-readable AI model name (or `N/A (human)`).
@@ -66,5 +74,5 @@ Concise summary of conversation context, exploration, and decisions.
 
 ## Data Hygiene
 
-- Do not commit large binary database files from CVMFS/EOS (`DBgeom.dat`, `DBcalb.dat`, etc.) or build artifacts.
+- Do not commit large binary database files from CVMFS/EOS (`DBgeom.dat`, `DBcalb.dat`, etc.), generated 3D display binaries (`.nhb.zst`, `.nhproj`), or build artifacts.
 - Keep unit-test fixtures small, text-based, and reproducible.

@@ -11,6 +11,7 @@ dependencies = []
 
 [project.scripts]
 lepacy-db = "lepacy_db.cli:main"
+lepacy-display = "lepacy_display.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["python"]

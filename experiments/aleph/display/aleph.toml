@@ -1,0 +1,176 @@
+# ALEPH — LEPacy Nodehammer 3D display style (classic LEP poster palette)
+# Applicable to all ALEPH historical SQLite epochs (tuned on 1994 LEP1 Z-pole).
+#
+# Subsystems:
+#   BP  - Beam pipe (silver-ivory)
+#   VD  - Silicon Vertex Detector VDET I (bright gold)
+#   IT  - Inner Tracking Chamber ITC (warm golden yellow)
+#   TP  - Time Projection Chamber TPC (soft salmon / coral-peach)
+#   EC  - Electromagnetic Calorimeter (olive / moss green)
+#   CO  - Superconducting Solenoid Coil (medium blue-indigo)
+#   HC  - Hadron Calorimeter / Iron Return Yoke (warm vermilion red-orange)
+#   MU  - Muon Chambers (dusty rose / mauve outer shell)
+#   LC  - Luminosity Calorimeter LCAL (deep terracotta)
+#   SI  - Silicon Luminosity Calorimeter SICAL (deep terracotta)
+#   QU  - Low-beta Quadrupoles (ochre-gold)
+
+hoist_orphans = true
+deduplicate_shapes = true
+
+# ── Materials ────────────────────────────────────────────────────────────────
+
+[materials.beampipe]
+base_color = "#D8D6D0"
+metallic = 0.70
+roughness = 0.28
+double_sided = true
+
+[materials.silicon]
+base_color = "#F2CC5A"
+metallic = 0.25
+roughness = 0.30
+double_sided = true
+
+[materials.inner_tracker]
+base_color = "#E2B648"
+metallic = 0.20
+roughness = 0.38
+double_sided = true
+
+[materials.tpc]
+base_color = "#E89E8E"
+metallic = 0.12
+roughness = 0.42
+double_sided = true
+
+[materials.ecal]
+base_color = "#788B38"
+metallic = 0.18
+roughness = 0.42
+double_sided = true
+
+[materials.coil]
+base_color = "#4B6EB8"
+metallic = 0.35
+roughness = 0.35
+double_sided = true
+
+[materials.hcal]
+base_color = "#D64E2C"
+metallic = 0.22
+roughness = 0.45
+double_sided = true
+
+[materials.muon]
+base_color = "#B87E84"
+metallic = 0.15
+roughness = 0.46
+double_sided = true
+
+[materials.lumi]
+base_color = "#9C3E2A"
+metallic = 0.22
+roughness = 0.42
+double_sided = true
+
+[materials.structure]
+base_color = "#D8AE52"
+metallic = 0.35
+roughness = 0.38
+double_sided = true
+
+# ── Selection ────────────────────────────────────────────────────────────────
+
+[[selection_rules]]
+drop_if = 'true'
+
+# Keep all solid leaf volumes, plus active/sensitive gas leaves
+[[selection_rules]]
+keep_if = [
+  'is_leaf && tag.material_state == "solid"',
+  'is_leaf && tag.subsystem == "MU"',
+  'is_leaf && tag.sensitive == "true"',
+]
+
+# Keep solid HCAL passive iron return-yoke modules (HBMO, HCMO) and low-beta
+# quadrupole cryostats (QUAA, QUAB, QUPU — their only children are vacuum bores).
+[[selection_rules]]
+keep_if = [
+  'name ~= "HBMO*"',
+  'name ~= "HCMO*"',
+  'name ~= "QUAA*" || name ~= "QUAB*" || name ~= "QUPU*"',
+]
+
+# Drop pure air/vacuum/assembly envelopes and world containers
+[[selection_rules]]
+drop_if = [
+  'tag.shape_type == "assembly"',
+  'tag.subsystem == "ALEF"',
+  'material == "AIR" || material == "VACUUM" || material == "VDET AIR" || material == "SICAL AIR"',
+]
+
+# Re-keep ALEPH muon chambers (their active streamer-tube leaves use AIR as tracking medium)
+[[selection_rules]]
+keep_if = [
+  'tag.subsystem == "MU" && is_leaf',
+]
+
+# ── Geometry & Shading Rules ─────────────────────────────────────────────────
+
+[[rules]]
+match = 'path == "/ALEF" || tag.shape_type == "assembly"'
+[rules.tessellation]
+skip_geometry = true
+
+[[rules]]
+match = 'tag.subsystem == "BP"'
+material = "beampipe"
+
+[[rules]]
+match = 'tag.subsystem == "VD"'
+material = "silicon"
+
+[[rules]]
+match = 'tag.subsystem == "IT"'
+material = "inner_tracker"
+
+[[rules]]
+match = 'tag.subsystem == "TP"'
+material = "tpc"
+
+[[rules]]
+match = 'tag.subsystem == "EC"'
+material = "ecal"
+
+[[rules]]
+match = 'tag.subsystem == "CO"'
+material = "coil"
+[rules.tessellation]
+max_segments_circle = 48
+
+[[rules]]
+match = 'tag.subsystem == "HC"'
+material = "hcal"
+
+[[rules]]
+match = 'tag.subsystem == "MU"'
+material = "muon"
+
+[[rules]]
+match = 'tag.subsystem == "LC" || tag.subsystem == "SI"'
+material = "lumi"
+
+[[rules]]
+match = 'tag.subsystem == "QU"'
+material = "structure"
+
+# ── Defaults ─────────────────────────────────────────────────────────────────
+
+[defaults.tessellation]
+max_segments_circle = 32
+shading = "smooth"
+smooth_angle = 30
+fallback = "skip"
+
+[defaults.extras]
+visible = true

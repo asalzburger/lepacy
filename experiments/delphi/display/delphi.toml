@@ -1,0 +1,198 @@
+# DELPHI — LEPacy Nodehammer 3D display style (classic LEP poster palette)
+# Applicable to all DELPHI historical SQLite epochs (tuned on 1994 LEP1 v94c).
+#
+# Subsystems:
+#   BEA         - Beam pipe (silver-white)
+#   VD          - 3-layer Silicon Vertex Detector (bright cyan-silver)
+#   ID          - Inner Detector (deep plum-rose)
+#   TPC         - Time Projection Chamber (warm rose-pink)
+#   RIB / RIF   - Barrel & Forward RICH (bright sunlit yellow)
+#   OD / FCA / FCB - Outer Detector & Forward Trackers (coral-red)
+#   HPC / EMF   - Barrel & Forward Electromagnetic Calorimeters (amber-orange)
+#   TOF / HOF   - Time-of-Flight & Forward Hodoscope (pale ice-blue)
+#   COI         - Superconducting Solenoid Coil (light steel-silver)
+#   HAB / HAF   - Barrel & Forward Hadron Calorimeter / Iron Yoke (cerulean blue)
+#   MUB / MUF / MUS - Barrel, Forward & Surround Muon Chambers (deep navy-blue)
+#   STC / LUM / TAG / LAS - Luminosity Monitors (amber-gold)
+#   HPS / SCQ / BLK / CAB / PLAT - Supports, quadrupoles, shielding (cool grey)
+
+hoist_orphans = true
+deduplicate_shapes = true
+
+# ── Materials ────────────────────────────────────────────────────────────────
+
+[materials.beampipe]
+base_color = "#DCE0E6"
+metallic = 0.70
+roughness = 0.28
+double_sided = true
+
+[materials.silicon]
+base_color = "#7AC8E8"
+metallic = 0.30
+roughness = 0.30
+double_sided = true
+
+[materials.inner_tracker]
+base_color = "#9E4C6C"
+metallic = 0.15
+roughness = 0.40
+double_sided = true
+
+[materials.tpc]
+base_color = "#DE7E98"
+metallic = 0.12
+roughness = 0.42
+double_sided = true
+
+[materials.rich]
+base_color = "#F2DA3C"
+metallic = 0.12
+roughness = 0.38
+double_sided = true
+
+[materials.outer_tracker]
+base_color = "#D65A48"
+metallic = 0.18
+roughness = 0.40
+double_sided = true
+
+[materials.scintillator]
+base_color = "#BCD6E8"
+metallic = 0.15
+roughness = 0.36
+double_sided = true
+
+[materials.ecal]
+base_color = "#E89830"
+metallic = 0.18
+roughness = 0.38
+double_sided = true
+
+[materials.coil]
+base_color = "#A4BCCF"
+metallic = 0.45
+roughness = 0.34
+double_sided = true
+
+[materials.hcal]
+base_color = "#3A7EB8"
+metallic = 0.25
+roughness = 0.42
+double_sided = true
+
+[materials.muon]
+base_color = "#28588A"
+metallic = 0.25
+roughness = 0.44
+double_sided = true
+
+[materials.lumi]
+base_color = "#E8A034"
+metallic = 0.20
+roughness = 0.38
+double_sided = true
+
+[materials.structure]
+base_color = "#808C98"
+metallic = 0.40
+roughness = 0.42
+double_sided = true
+
+# ── Selection ────────────────────────────────────────────────────────────────
+
+[[selection_rules]]
+drop_if = 'true'
+
+# Keep leaf solid/liquid volumes and sensitive leaves across all detector subsystems.
+[[selection_rules]]
+keep_if = [
+  'is_leaf && (tag.material_state == "solid" || tag.material_state == "liquid")',
+  'is_leaf && tag.sensitive == "true"',
+]
+
+# Keep the iron return yoke shells for HAB/HAF
+[[selection_rules]]
+keep_if = [
+  'name == "HAB*" || name == "HAF3" || name == "HAF4"',
+]
+
+# Drop air/vacuum/world envelopes
+[[selection_rules]]
+drop_if = [
+  'tag.shape_type == "assembly"',
+  'tag.subsystem == "DELF"',
+  'material == "AIR*" || material == "VACU"',
+]
+
+# ── Geometry & Shading Rules ─────────────────────────────────────────────────
+
+[[rules]]
+match = 'path == "/DELF" || tag.shape_type == "assembly"'
+[rules.tessellation]
+skip_geometry = true
+
+[[rules]]
+match = 'tag.subsystem_family == "BEA"'
+material = "beampipe"
+
+[[rules]]
+match = 'tag.subsystem_family == "VD"'
+material = "silicon"
+
+[[rules]]
+match = 'tag.subsystem_family == "ID"'
+material = "inner_tracker"
+
+[[rules]]
+match = 'tag.subsystem_family == "TPC"'
+material = "tpc"
+
+[[rules]]
+match = 'tag.subsystem_family == "RIB" || tag.subsystem_family == "RIF"'
+material = "rich"
+
+[[rules]]
+match = 'tag.subsystem_family == "OD" || tag.subsystem_family == "FCA" || tag.subsystem_family == "FCB"'
+material = "outer_tracker"
+
+[[rules]]
+match = 'tag.subsystem_family == "TOF" || tag.subsystem_family == "HOF"'
+material = "scintillator"
+
+[[rules]]
+match = 'tag.subsystem_family == "HPC" || tag.subsystem_family == "EMF"'
+material = "ecal"
+
+[[rules]]
+match = 'tag.subsystem_family == "COI"'
+material = "coil"
+[rules.tessellation]
+max_segments_circle = 48
+
+[[rules]]
+match = 'tag.subsystem_family == "HAB" || tag.subsystem_family == "HAF"'
+material = "hcal"
+
+[[rules]]
+match = 'tag.subsystem_family == "MUB" || tag.subsystem_family == "MUF" || tag.subsystem_family == "MUS"'
+material = "muon"
+
+[[rules]]
+match = 'tag.subsystem_family == "STC" || tag.subsystem_family == "LUM" || tag.subsystem_family == "TAG" || tag.subsystem_family == "LAS"'
+material = "lumi"
+
+[[rules]]
+match = 'tag.subsystem_family == "HPS" || tag.subsystem_family == "SCQ" || tag.subsystem_family == "BLK" || tag.subsystem_family == "CAB" || tag.subsystem_family == "PLAT"'
+material = "structure"
+
+# ── Defaults ─────────────────────────────────────────────────────────────────
+
+[defaults.tessellation]
+max_segments_circle = 28
+shading = "smooth"
+smooth_angle = 30
+fallback = "skip"
+
+[defaults.extras]
+visible = true

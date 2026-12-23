@@ -32,15 +32,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest -e ./common
 
-      - name: Smoke-check lepacy-db CLI entry point
-        run: lepacy-db --help
+      - name: Smoke-check lepacy-db and lepacy-display CLI entry points
+        run: |
+          lepacy-db --help
+          lepacy-display --help
 
       - name: Run pytest across repository test suites
         run: |
           test_dirs="common/tests"
           for det in delphi aleph opal l3; do
-            if [ -d "${det}/tests" ]; then
-              test_dirs="${test_dirs} ${det}/tests"
+            if [ -d "experiments/${det}/tests" ]; then
+              test_dirs="${test_dirs} experiments/${det}/tests"
             fi
           done
           pytest -v ${test_dirs}
